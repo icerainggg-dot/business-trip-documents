@@ -2,6 +2,7 @@
 # Ollama를 설치하지 않고 이 폴더 안에서 AI를 돌리기 위해 두 가지를 내려받는다. (한 번만, 이후에는 인터넷 없이 동작)
 #   1) llama.cpp 실행 파일(llama-server.exe) → llm\bin\      (설치 없음, 관리자 권한 불필요)
 #   2) Gemma 4 E4B 모델(GGUF) + 이미지 인식 모듈(mmproj) → llm\models\
+#   3) 보완 글자 인식용 PP-OCRv5 한국어 모델(약 13MB) → lib\paddleocr\  (tools\get-ocr-model.ps1, SHA-256 확인)
 # 이미 받아 둔 파일은 건너뛴다. 공유 드라이브 등에서 llm\bin, llm\models 폴더를 복사해 와도 된다.
 #
 # 옵션 (get-llm.bat 뒤에 붙여도 됨)
@@ -58,9 +59,9 @@ function Get-File([string]$url, [string]$out) {
 # ───────────── 1) llama.cpp 실행 파일 ─────────────
 $server = Join-Path $binDir 'llama-server.exe'
 if ((Test-Path $server) -and -not $Force) {
-  Say "[1/2] llama.cpp: 이미 있습니다 ($server)" 'Green'
+  Say "[1/3] llama.cpp: 이미 있습니다 ($server)" 'Green'
 } else {
-  Say "[1/2] llama.cpp 실행 파일($Build)을 내려받습니다"
+  Say "[1/3] llama.cpp 실행 파일($Build)을 내려받습니다"
   $zips = @()
   if ($LlamaZip) {
     if ($LlamaZip -match '^https?://') { $z = Join-Path $tmpDir (Split-Path $LlamaZip -Leaf); Get-File $LlamaZip $z; $zips += $z }
@@ -103,9 +104,9 @@ $have = @(Get-ChildItem $modelDir -Filter '*.gguf' -ErrorAction SilentlyContinue
 $haveModel = $have | Where-Object { $_.Name -notmatch '(?i)^mmproj' }
 $haveProj = $have | Where-Object { $_.Name -match '(?i)^mmproj' }
 if ($haveModel -and $haveProj -and -not $Force) {
-  Say "[2/2] 모델: 이미 있습니다 ($($haveModel[0].Name), $($haveProj[0].Name))" 'Green'
+  Say "[2/3] 모델: 이미 있습니다 ($($haveModel[0].Name), $($haveProj[0].Name))" 'Green'
 } else {
-  Say "[2/2] 모델을 내려받습니다: $Repo ($Quant)"
+  Say "[2/3] 모델을 내려받습니다: $Repo ($Quant)"
   $info = Invoke-RestMethod -Uri "$HfBase/api/models/$Repo" -Headers $ua -UseBasicParsing
   $files = @($info.siblings | ForEach-Object { $_.rfilename } | Where-Object { $_ -match '(?i)\.gguf$' })
   $model = @($files | Where-Object { $_ -notmatch '(?i)mmproj' -and $_ -match [regex]::Escape($Quant) } | Sort-Object)
@@ -126,6 +127,11 @@ if ($haveModel -and $haveProj -and -not $Force) {
     Say "  완료: $(Split-Path $f -Leaf) ($(SizeTxt (Get-Item $out).Length))" 'Green'
   }
 }
+
+# ───────────── 3) PP-OCRv5 한국어 모델 (AI 판독 보완용 글자 인식) ─────────────
+Say '[3/3] PP-OCRv5 한국어 글자 인식 모델 (AI 판독 보완용)'
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $here '..\tools\get-ocr-model.ps1')
+if ($LASTEXITCODE -ne 0) { Say '  PP-OCRv5 모델은 받지 못했습니다. AI와 Tesseract만으로도 동작합니다. 나중에 get-ocr-model.bat으로 받을 수 있습니다.' 'Yellow' }
 
 Remove-Item -Recurse -Force $tmpDir -ErrorAction SilentlyContinue
 Say ''

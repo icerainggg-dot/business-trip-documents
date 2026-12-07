@@ -760,7 +760,38 @@
     };
   }
 
-  const api = { analyzeText, classify, findDates, findRanges, findAmount, findRefs, refsMatch, findRoute, findKm,
+  /*
+   * 보조 글자 인식(PP-OCRv5) 결과로 주 인식(Tesseract) 결과의 빈 곳을 채운다
+   *  - 종류: 주 인식이 '미분류'이거나 확신이 낮고 보조 쪽이 더 확실하면 보조 쪽 분류를 쓴다
+   *  - 값: 주 인식에서 비어 있는 칸만 채움 (출발지·도착지는 둘 다 비었을 때 한 쌍으로)
+   *  - 목록(편명·예약번호·날짜 등): 합집합
+   *  반환 객체의 altFilled 에 보조 인식으로 채운 칸 이름을 적는다
+   */
+  function supplementAuto(main, alt) {
+    if (!alt) return main;
+    const out = Object.assign({}, main), filled = [];
+    const empty = v => v === '' || v == null || (Array.isArray(v) && !v.length);
+    if ((main.docType === 'other' || main.confidence < 2) && alt.docType !== 'other' && alt.confidence > main.confidence) {
+      ['docType', 'confidence', 'scores', 'mode'].forEach(k => { out[k] = alt[k]; });
+      filled.push('docType');
+    } else if (!main.mode && alt.mode && alt.docType === main.docType) { out.mode = alt.mode; filled.push('mode'); }
+    if (out.docType !== main.docType) { // 분류가 바뀌면 그 분류에 맞는 날짜를 보조 쪽에서 가져옴
+      ['date', 'earnDates', 'points', 'airline'].forEach(k => { if (!empty(alt[k])) { out[k] = alt[k]; filled.push(k); } });
+    }
+    ['date', 'payDate', 'time', 'arrTime', 'vehicleNo', 'airline', 'amount', 'checkin', 'checkout', 'nights', 'lodgingName',
+      'points', 'km', 'toll', 'fuelType', 'fuelPrice', 'periodStart', 'periodEnd', 'title']
+      .forEach(k => { if (empty(out[k]) && !empty(alt[k])) { out[k] = alt[k]; filled.push(k); } });
+    if (empty(out.from) && empty(out.to) && !empty(alt.from) && !empty(alt.to)) { out.from = alt.from; out.to = alt.to; filled.push('from', 'to'); }
+    ['flights', 'refs', 'approvals', 'allDates', 'earnDates', 'amounts'].forEach(k => {
+      const a = Array.isArray(out[k]) ? out[k] : [], b = Array.isArray(alt[k]) ? alt[k] : [];
+      const u = [...new Set(a.concat(b))];
+      if (u.length > a.length) { out[k] = u; if (k !== 'allDates' && k !== 'amounts') filled.push(k); }
+    });
+    out.altFilled = [...new Set(filled)];
+    return out;
+  }
+
+  const api = { analyzeText, supplementAuto, classify, findDates, findRanges, findAmount, findRefs, refsMatch, findRoute, findKm,
     findFuel, normPlace, samePlace, matchPlace, normRef, addDays, compact, airlineOf, findFlights,
     routeFromLayout, placeOfToken, DEP_LABEL, ARR_LABEL };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

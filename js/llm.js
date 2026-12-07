@@ -234,13 +234,24 @@ mode: air(항공) rail(철도) bus(버스) etc(그 밖 교통) — 교통 서류
 - passenger = 승객·이용자 이름. note = 판단 근거 한 줄(한국어).`;
 
   // 이미지를 함께 보낼 때는 규칙 기반 1차 인식값을 주지 않는다 (작은 모델이 틀린 1차값을 그대로 따라 하는 문제)
+  // doc.altText: 보완 글자 인식(PP-OCRv5 한국어) 결과. 있으면 두 엔진의 글자를 함께 보내 서로 맞춰 보게 한다
   function docUserPrompt(doc, ruleGuess, maxChars) {
-    const text = String(doc.text || '').replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
-    return `파일명: ${doc.name}
-${ruleGuess ? `규칙 기반 1차 인식(틀릴 수 있음): ${JSON.stringify(ruleGuess)}\n` : '서류 이미지를 첨부했다. 값은 이미지에서 읽고, 아래 OCR 텍스트는 참고만 한다.\n'}OCR 텍스트(오인식 많음):
+    const clean = t => String(t || '').replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+    const text = clean(doc.text), alt = clean(doc.altText);
+    const n = alt ? Math.round(maxChars * 0.75) : maxChars; // 둘 다 보내면 각각 조금씩 줄임
+    const head = ruleGuess
+      ? `규칙 기반 1차 인식(틀릴 수 있음): ${JSON.stringify(ruleGuess)}\n`
+      : `서류 이미지를 첨부했다. 값은 이미지에서 읽고, 아래 OCR 텍스트는 참고만 한다.${alt ? ' 작은 글씨·숫자(날짜·시각·편명·금액·예약번호)는 두 OCR을 이미지와 맞춰 보고 정한다.' : ''}\n`;
+    const altPart = alt ? `
+OCR 텍스트 2 — PP-OCRv5 한국어 엔진(한글·숫자에 강함, 줄 순서가 다를 수 있음). 두 OCR이 다르면 ${ruleGuess ? '서로 일치하는 값이나 서류 형식에 맞는 값을' : '이미지를'} 따른다:
 """
-${text.slice(0, maxChars) || '(없음)'}
-"""`;
+${alt.slice(0, n)}
+"""` : '';
+    return `파일명: ${doc.name}
+${head}OCR 텍스트${alt ? ' 1 — Tesseract' : ''}(오인식 많음):
+"""
+${text.slice(0, n) || '(없음)'}
+"""${altPart}`;
   }
   const guessOf = f => {
     const g = {};

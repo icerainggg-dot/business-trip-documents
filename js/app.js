@@ -167,27 +167,32 @@
   }
 
   // ───────────────────────── 글자 인식 엔진 ─────────────────────────
-  // Tesseract(기본) / PP-OCRv5 한국어 중 선택. 선택은 이 브라우저에만 저장
+  // Tesseract / PP-OCRv5 한국어 / 둘 다(보완) 중 선택. 선택은 이 브라우저에만 저장
+  // 저장된 선택이 없으면: PP-OCRv5 모델이 폴더에 있을 때 '둘 다(보완)', 없으면 Tesseract
   const OCR_KEY = 'btd.ocr';
   const ocrSel = $('#ocr-engine');
   let paddleOk = null; // 한국어 인식 모델 파일이 있는지 (null: 확인 전)
   let paddleErr = '';  // 엔진 준비 중 오류
   function ocrStatus() {
     const el = $('#ocr-status');
-    const opt = ocrSel.querySelector('option[value="paddle"]');
-    opt.textContent = 'PP-OCRv5 한국어' + (paddleOk === false ? ' — 모델 내려받기 필요' : ' (korean_PP-OCRv5_mobile_rec)');
+    const need = paddleOk === false ? ' — 모델 내려받기 필요' : '';
+    ocrSel.querySelector('option[value="paddle"]').textContent = 'PP-OCRv5 한국어 (korean_PP-OCRv5_mobile_rec)' + need;
+    ocrSel.querySelector('option[value="both"]').textContent = 'Tesseract + PP-OCRv5 보완 (AI 판독과 함께 권장)' + need;
     let msg = '추가 설치 없이 동작하는 기본 엔진입니다.', cls = '';
-    if (ocrSel.value === 'paddle') {
+    const v = ocrSel.value;
+    if (v === 'paddle' || v === 'both') {
+      const fb = v === 'both' ? 'Tesseract로만 읽습니다' : 'Tesseract로 읽습니다';
       if (paddleOk === false) {
-        msg = '한국어 인식 모델 파일(lib/paddleocr/korean_PP-OCRv5_mobile_rec.onnx)이 없습니다. 폴더의 <code>get-ocr-model.bat</code>을 한 번 실행해 내려받은 뒤(약 13MB) 이 페이지를 새로 고치세요. 그전까지는 Tesseract로 읽습니다.'; cls = 'err';
-      } else if (paddleErr) { msg = `PP-OCRv5를 준비하지 못했습니다: ${esc(paddleErr)} — Tesseract로 읽습니다.`; cls = 'err'; }
+        msg = `한국어 인식 모델 파일(lib/paddleocr/korean_PP-OCRv5_mobile_rec.onnx)이 없습니다. 폴더의 <code>get-ocr-model.bat</code>(또는 <code>get-llm.bat</code>)을 한 번 실행해 내려받은 뒤(약 13MB) 이 페이지를 새로 고치세요. 그전까지는 ${fb}.`; cls = 'err';
+      } else if (paddleErr) { msg = `PP-OCRv5를 준비하지 못했습니다: ${esc(paddleErr)} — ${fb}.`; cls = 'err'; }
+      else if (v === 'both') msg = 'Tesseract로 읽고 PP-OCRv5 한국어로 한 번 더 읽습니다. 규칙 인식의 빈 칸을 PP-OCRv5 결과로 채우고, AI(VLM)에는 서류 이미지와 두 엔진의 글자를 함께 보내 서로 맞춰 보게 합니다. 서류마다 몇 초 더 걸립니다.' + (paddleOk ? '' : ' (모델 확인 중…)');
       else msg = '한국어 전용 PP-OCRv5 모델로 읽습니다. 이 PC 안에서만 처리되며, 처음 한 번은 엔진을 불러오느라 몇 초 걸립니다.' + (paddleOk ? '' : ' (모델 확인 중…)');
     }
     el.innerHTML = msg; el.className = 'hint' + (cls ? ' ' + cls : '');
     // 이미 읽은 서류 중 다른 엔진으로 읽은 것 → 다시 인식 버튼
     const n = rerunTargets().length;
     const btn = $('#ocr-rerun');
-    btn.hidden = !n || (ocrSel.value === 'paddle' && (paddleOk === false || !!paddleErr));
+    btn.hidden = !n || (ocrSel.value !== 'tesseract' && (paddleOk === false || !!paddleErr));
     btn.textContent = `고른 엔진으로 다시 인식 (${n}건)`;
   }
   const rerunTargets = () => state.docs.filter(d => d.status === 'done' && d.ocrEngine && d.ocrEngine !== ocrSel.value && !d.userTouched);
@@ -196,7 +201,7 @@
     Ingest.setEngine(ocrSel.value);
     if (save) { try { localStorage.setItem(OCR_KEY, ocrSel.value); } catch (e) { /* 저장 불가: 이번 세션만 */ } }
     ocrStatus();
-    if (ocrSel.value === 'paddle' && location.protocol !== 'file:') {
+    if (ocrSel.value !== 'tesseract' && location.protocol !== 'file:') {
       PaddleOcr.available().then(ok => {
         paddleOk = ok; ocrStatus();
         // 미리 엔진을 불러 두면 첫 서류가 빨라지고, 문제가 있으면 바로 알 수 있음
@@ -214,7 +219,13 @@
     pump();
     ocrStatus();
   });
-  setOcrEngine((() => { try { return localStorage.getItem(OCR_KEY); } catch (e) { return null; } })() || 'tesseract', false);
+  const savedOcr = (() => { try { return localStorage.getItem(OCR_KEY); } catch (e) { return null; } })();
+  if (savedOcr) setOcrEngine(savedOcr, false);
+  else {
+    setOcrEngine('tesseract', false);
+    // 처음 쓰는 PC: PP-OCRv5 모델이 있으면 보완 모드로 (파일을 올리기 전에 정해지도록 바로 확인)
+    if (location.protocol !== 'file:') PaddleOcr.available().then(ok => { paddleOk = ok; if (ok && ocrSel.value === 'tesseract' && !state.docs.length) setOcrEngine('both', false); else ocrStatus(); });
+  }
 
   // ───────────────────────── 파일 등록 ─────────────────────────
   const drop = $('#drop'), fileInput = $('#file');
@@ -308,6 +319,9 @@
         const text = await Ingest.ingest(doc, step);
         doc.text = text || '';
         doc.auto = Extract.analyzeText(doc.text, { filename: doc.name, ext: doc.ext, refYear: yearHint() });
+        // 보완 인식(PP-OCRv5) 결과로 규칙 인식의 빈 칸을 채움
+        doc.altText = (doc.altTexts || []).join('\n\n').trim();
+        if (doc.altText) doc.auto = Extract.supplementAuto(doc.auto, Extract.analyzeText(doc.altText, { filename: doc.name, ext: doc.ext, refYear: yearHint() }));
         doc.f = fieldsFromAuto(doc.auto);
         doc.lowConfidence = doc.auto.confidence < 2;
         if (llmOn()) { step('AI 판독 중'); await aiReadDoc(doc); }
@@ -395,6 +409,11 @@
   function engineTag(doc) {
     if (!doc.ocrEngine) return '';
     if (doc.ocrFallback) return `<span class="tag warn" title="${esc(doc.ocrFallback)}">PP-OCRv5 실패 → Tesseract로 읽음</span>`;
+    if (doc.altError) return `<span class="tag warn" title="${esc(doc.altError)}">PP-OCRv5 보완 실패 → Tesseract만 사용</span>`;
+    if (doc.ocrEngine === 'both') {
+      const filled = (doc.auto && doc.auto.altFilled) || [];
+      return `<span class="tag eng" title="${esc(filled.length ? 'PP-OCRv5로 채운 칸: ' + filled.join(', ') : 'PP-OCRv5로 함께 읽음')}">${esc(Ingest.ENGINE_LABEL.both)}${filled.length ? ` · 보완 ${filled.length}칸` : ''}</span>`;
+    }
     return `<span class="tag eng" title="글자 인식 엔진">${esc(Ingest.ENGINE_LABEL[doc.ocrEngine])}</span>`;
   }
   function statusHtml(doc) {
@@ -426,7 +445,7 @@
         <div class="status">${statusHtml(doc)}${doc.note ? `<span class="tag">${esc(doc.note)}</span>` : ''}</div>
         ${ready ? `<label class="type">종류<select data-k="type">${typeSel}</select></label>
         <div class="fields">${fields}</div>
-        <details><summary>인식된 텍스트</summary><pre>${esc(doc.text || '(텍스트 없음)')}</pre></details>` : ''}
+        <details><summary>인식된 텍스트</summary><pre>${esc(doc.text || '(텍스트 없음)')}</pre>${doc.altText ? `<p class="hint small">PP-OCRv5 보완 인식</p><pre>${esc(doc.altText)}</pre>` : ''}</details>` : ''}
       </div>`;
   }
   const LABEL_BY_TYPE = { mileage: { date: '적립일' } };

@@ -1,6 +1,7 @@
 /*
  * 파일 → 텍스트/미리보기 이미지
- *  - 이미지: 글자 인식(OCR) — Tesseract(kor+eng, 기본) 또는 PP-OCRv5 한국어(js/ocr-paddle.js) 중 사용자가 고른 엔진
+ *  - 이미지: 글자 인식(OCR) — Tesseract(kor+eng, 기본) / PP-OCRv5 한국어(js/ocr-paddle.js) / 둘 다(보완) 중 사용자가 고른 엔진
+ *    '둘 다'이면 Tesseract로 읽고 PP-OCRv5로 한 번 더 읽어 doc.altTexts 에 둔다 → 규칙의 빈 칸 채우기·AI 판독 교차 확인에 씀
  *  - PDF: pdf.js 텍스트 추출, 텍스트가 없으면(스캔본) 페이지 렌더링 후 OCR
  *  - HWPX: zip 내부 Preview/PrvText.txt 또는 Contents/section*.xml
  *  - HWP: 텍스트 추출 불가 (파일명으로만 분류)
@@ -29,7 +30,7 @@
   }
 
   // 글자 인식 엔진: 'tesseract' | 'paddle' (화면에서 고름). PP-OCRv5가 실패하면(모델 없음 등) 그 서류는 Tesseract로 읽고 이유를 남김
-  const ENGINE_LABEL = { tesseract: 'Tesseract', paddle: 'PP-OCRv5 한국어' };
+  const ENGINE_LABEL = { tesseract: 'Tesseract', paddle: 'PP-OCRv5 한국어', both: 'Tesseract + PP-OCRv5' };
   let engine = 'tesseract';
   function setEngine(e) { engine = ENGINE_LABEL[e] ? e : 'tesseract'; }
 
@@ -46,7 +47,7 @@
         if (doc) doc.ocrFallback = e.message || String(e);
       }
     }
-    if (doc) doc.ocrEngine = 'tesseract';
+    if (doc && doc.ocrEngine !== 'both') doc.ocrEngine = 'tesseract';
     const w = await getOcr();
     ocrProgress = onProgress || (() => {});
     if (psm) await w.setParameters({ tessedit_pageseg_mode: psm });
@@ -56,6 +57,20 @@
     } finally {
       ocrProgress = () => {};
       if (psm) await w.setParameters({ tessedit_pageseg_mode: '6' });
+    }
+  }
+  // 보완 인식: '둘 다'일 때 같은 그림을 PP-OCRv5로 한 번 더 읽어 doc.altTexts 에 쌓는다 (실패해도 주 인식은 그대로)
+  async function supplement(source, doc, onProgress) {
+    if (engine !== 'both' || !doc) return;
+    if (!global.PaddleOcr) { doc.altError = 'PP-OCRv5 엔진을 불러오지 못했습니다'; return; }
+    if (doc.altError) return;
+    try {
+      const r = await global.PaddleOcr.recognize(source, onProgress);
+      (doc.altTexts = doc.altTexts || []).push(r.text || '');
+      doc.ocrEngine = 'both';
+    } catch (e) {
+      console.error(e);
+      doc.altError = e.message || String(e);
     }
   }
   const ocr = async (source, onProgress, doc) => (await ocrData(source, onProgress, undefined, doc)).text;
@@ -124,7 +139,9 @@
     doc.thumb = doc.previewUrl;
     const img = await loadImage(doc.previewUrl);
     step('글자 인식 중');
-    const first = await ocrData(toCanvas(img, 4000), p => step('글자 인식 중', p), undefined, doc);
+    const base = toCanvas(img, 4000);
+    const first = await ocrData(base, p => step('글자 인식 중', p), undefined, doc);
+    if (engine === 'both') { step('보완 인식 중(PP-OCRv5)'); await supplement(base, doc, p => step('보완 인식 중(PP-OCRv5)', p)); }
     const X = global.Extract;
     if (!X) return first.text;
     // 마일리지·포인트 적립내역의 회색 편명(OZ8199, LJ7484 등)은 원본 크기로는 거의 못 읽음 → 확대해서 한 번 더 인식
@@ -182,6 +199,7 @@
       if (t.replace(/\s/g, '').length < 30) { // 스캔 PDF
         step(`PDF ${i}/${n}쪽 글자 인식`);
         const d = await ocrData(c, p => step(`PDF ${i}/${n}쪽 글자 인식`, p), undefined, doc);
+        if (engine === 'both') { step(`PDF ${i}/${n}쪽 보완 인식(PP-OCRv5)`); await supplement(c, doc, p => step(`PDF ${i}/${n}쪽 보완 인식(PP-OCRv5)`, p)); }
         t = await enrichTransport(d.text, d.words, () => {
           step(`PDF ${i}/${n}쪽 구간 재확인`);
           const big = page.getViewport({ scale: 3 });
