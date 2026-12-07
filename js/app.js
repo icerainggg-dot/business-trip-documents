@@ -19,8 +19,12 @@
   // 설정은 이 브라우저에만 저장 (서버 종류·주소·모델 등을 그때그때 바꿔 쓸 수 있음)
   const LLM_KEY = 'btd.llm';
   const llmForm = $('#llm');
-  let llmS = LLM.settingsOf((() => { try { return JSON.parse(localStorage.getItem(LLM_KEY) || '{}'); } catch (e) { return {}; } })());
-  const llmOn = () => !!(llmS.enabled && llmS.model);
+  const savedLlm = (() => { try { return JSON.parse(localStorage.getItem(LLM_KEY) || 'null'); } catch (e) { return null; } })();
+  let llmS = LLM.settingsOf(savedLlm);
+  // 내장 AI: start.bat이 llm 폴더의 llama.cpp를 함께 띄우면 llm/runtime.json에 상태(loading·ready·failed)를 기록함
+  const builtin = { rt: null, status: '', tries: 0, timer: 0 };
+  const builtinReady = () => builtin.status === 'ready';
+  const llmOn = () => !!(llmS.enabled && llmS.model && (llmS.provider !== 'builtin' || builtinReady()));
   const ai = { plan: null, running: false, error: '', seq: 0, stale: false };
   function fillLlmForm() {
     const f = llmForm.elements;
@@ -33,7 +37,9 @@
   }
   function updateLlmBadge() {
     const b = $('#llm-badge');
-    b.textContent = llmOn() ? `사용 중 · ${LLM.PROVIDERS[llmS.provider].label.split(' ')[0]} · ${llmS.model}` : llmS.enabled ? '모델을 고르세요' : '사용 안 함';
+    const bi = llmS.enabled && llmS.provider === 'builtin' && !builtinReady();
+    b.textContent = bi ? (builtin.status === 'loading' ? '내장 AI 준비 중…' : builtin.status === 'failed' ? '내장 AI 시작 실패' : '내장 AI 없음')
+      : llmOn() ? `사용 중 · ${LLM.PROVIDERS[llmS.provider].label.split(' ')[0]} · ${llmS.model}` : llmS.enabled ? '모델을 고르세요' : '사용 안 함';
     b.classList.toggle('on', llmOn());
     $('#btn-ai').hidden = !llmOn();
   }
@@ -41,6 +47,7 @@
     const f = llmForm.elements;
     const prov = f.provider.value;
     if (prov !== llmS.provider) { f.baseUrl.value = ''; f.model.value = ''; $('#llm-models').innerHTML = ''; }
+    if (prov === 'builtin' && builtin.rt) { f.baseUrl.value = builtin.rt.baseUrl || ''; f.model.value = f.model.value || builtin.rt.model || ''; }
     llmS = LLM.settingsOf({
       enabled: f.enabled.checked, provider: prov, baseUrl: f.baseUrl.value.trim(), model: f.model.value.trim(),
       apiKey: f.apiKey.value.trim(), vision: f.vision.value, think: f.think.checked,
@@ -49,6 +56,33 @@
     try { localStorage.setItem(LLM_KEY, JSON.stringify(llmS)); } catch (e) { /* 저장 불가(사생활 보호 모드 등): 이번 세션만 사용 */ }
     fillLlmForm();
   }
+  // 내장 AI 상태 확인: 처음 몇 번(파일이 아직 안 써졌을 수 있음)과 불러오는 동안 2초마다 다시 읽음
+  async function pollBuiltin() {
+    clearTimeout(builtin.timer);
+    let rt = null;
+    if (location.protocol !== 'file:') {
+      try { const r = await fetch('llm/runtime.json?t=' + Date.now(), { cache: 'no-store' }); if (r.ok) rt = await r.json(); } catch (e) { /* 내장 AI 없음 */ }
+    }
+    const before = builtin.status, wasOn = llmOn();
+    builtin.rt = rt; builtin.status = rt ? String(rt.status || '') : '';
+    builtin.tries++;
+    // 저장된 설정이 없으면(처음 쓰는 PC) 내장 AI를 자동으로 켬. 다른 서버(Ollama 등)를 쓰던 설정은 건드리지 않음
+    if (rt && (!savedLlm || llmS.provider === 'builtin')) {
+      llmS = LLM.settingsOf(Object.assign({}, llmS, { provider: 'builtin', baseUrl: rt.baseUrl || '', model: rt.model || llmS.model, enabled: savedLlm ? llmS.enabled : true }));
+      fillLlmForm();
+      if (builtin.status !== before) {
+        if (builtin.status === 'loading') llmStatus('내장 AI 모델을 불러오는 중입니다… (처음에는 1~2분) 그동안 올린 서류는 규칙으로 먼저 읽고, 준비되면 AI로 다시 판독합니다.');
+        else if (builtin.status === 'ready') llmStatus(`내장 AI 준비 완료 · ${llmS.model}${rt.message ? ' · ' + rt.message : ''}`, 'ok');
+        else if (builtin.status === 'failed') llmStatus('내장 AI: ' + (rt.message || '시작하지 못했습니다'), 'err');
+      }
+      if (!wasOn && llmOn()) {
+        if (state.docs.some(d => d.status === 'done')) whenIdle(() => $('#btn-ai').click());
+        else scheduleAnalyze(0);
+      }
+    }
+    if (builtin.status === 'loading' || (!rt && builtin.tries < 8)) builtin.timer = setTimeout(pollBuiltin, 2000);
+  }
+  function whenIdle(fn) { if (busy) setTimeout(() => whenIdle(fn), 1000); else fn(); }
   function llmStatus(msg, cls) { const el = $('#llm-status'); el.textContent = msg; el.className = 'hint' + (cls ? ' ' + cls : ''); }
   async function refreshModels(quiet) {
     try {
@@ -62,6 +96,10 @@
     const wasOn = llmOn();
     readLlmForm();
     if (!wasOn && llmOn() && state.docs.some(d => d.status === 'done')) llmStatus('[AI로 다시 정리]를 누르면 이미 읽은 서류도 AI로 판독합니다.');
+    if (llmS.provider === 'builtin' && !builtinReady()) {
+      if (!builtin.rt) llmStatus('내장 AI가 실행되고 있지 않습니다. get-llm.bat을 한 번 실행한 뒤 start.bat으로 다시 시작하세요.', 'err');
+      builtin.tries = 0; pollBuiltin();
+    }
     scheduleAnalyze(0);
   });
   $('#llm-refresh').addEventListener('click', () => refreshModels(false));
@@ -540,7 +578,8 @@
     } finally { btn.disabled = false; }
   });
   fillLlmForm();
-  if (llmS.enabled) { $('#llm-box').open = !llmS.model; refreshModels(true); }
+  if (llmS.enabled && llmS.provider !== 'builtin') { $('#llm-box').open = !llmS.model; refreshModels(true); }
+  pollBuiltin();
 
   $('#btn-reset').addEventListener('click', () => {
     if (!confirm('등록한 서류를 모두 지울까요?')) return;

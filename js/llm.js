@@ -10,6 +10,8 @@
   const X = (typeof module !== 'undefined' && module.exports) ? require('./extract.js') : global.Extract;
 
   const PROVIDERS = {
+    // start.bat이 llm 폴더의 llama.cpp(llama-server)를 함께 띄운 경우. 주소·모델은 llm/runtime.json에서 자동으로 채움
+    builtin: { label: '내장 AI (llama.cpp · 설치 불필요)', baseUrl: 'http://localhost:8081/v1' },
     ollama: { label: 'Ollama', baseUrl: 'http://localhost:11434' },
     openai: { label: 'vLLM · OpenAI 호환 (LM Studio, llama.cpp server 등)', baseUrl: 'http://localhost:8000/v1' },
   };

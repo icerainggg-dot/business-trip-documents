@@ -13,3 +13,11 @@ __pycache__/
 .vscode/
 Thumbs.db
 desktop.ini
+
+# 내장 AI(get-llm.bat이 내려받는 llama.cpp 실행 파일·모델, 실행 상태·로그)
+llm/bin/
+llm/models/
+llm/download/
+llm/runtime.json
+llm/server.log*
+llm/options.txt
