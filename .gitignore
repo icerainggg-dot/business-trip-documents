@@ -22,3 +22,7 @@ llm/runtime.json
 llm/server.log*
 llm/options.txt
 llm/session.key
+llm/no-ai.txt
+
+# make-bundle.bat이 만드는 배포용 완성본
+dist/

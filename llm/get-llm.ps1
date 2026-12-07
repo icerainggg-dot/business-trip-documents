@@ -18,7 +18,8 @@ param(
   [string]$Repo = 'ggml-org/gemma-4-E4B-it-GGUF',
   [string]$HfBase = 'https://huggingface.co',
   [string]$LlamaZip = '',
-  [switch]$Force
+  [switch]$Force,
+  [switch]$FromStart   # start.bat(auto-llm.ps1)에서 부를 때: 끝 안내만 다름
 )
 
 $ErrorActionPreference = 'Stop'
@@ -135,4 +136,5 @@ if ($LASTEXITCODE -ne 0) { Say '  PP-OCRv5 모델은 받지 못했습니다. AI�
 
 Remove-Item -Recurse -Force $tmpDir -ErrorAction SilentlyContinue
 Say ''
-Say '내장 AI 준비가 끝났습니다. 이제 start.bat을 실행하면 AI가 함께 켜집니다.' 'Green'
+if ($FromStart) { Say '[AI] 내려받기가 끝났습니다. 곧 AI가 켜집니다.' 'Green' }
+else { Say '내장 AI 준비가 끝났습니다. 이제 start.bat을 실행하면 AI가 함께 켜집니다.' 'Green' }

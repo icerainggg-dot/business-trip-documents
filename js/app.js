@@ -54,7 +54,7 @@
   function updateLlmBadge() {
     const b = $('#llm-badge');
     const bi = llmS.enabled && llmS.provider === 'builtin' && !builtinReady();
-    b.textContent = bi ? (builtin.status === 'loading' ? '내장 AI 준비 중…' : builtin.status === 'failed' ? '내장 AI 시작 실패' : '내장 AI 없음')
+    b.textContent = bi ? (builtin.status === 'downloading' ? '내장 AI 내려받는 중…' : builtin.status === 'loading' ? '내장 AI 준비 중…' : builtin.status === 'failed' ? '내장 AI 시작 실패' : '내장 AI 없음')
       : llmOn() ? `사용 중 · ${LLM.PROVIDERS[llmS.provider].label.split(' ')[0]} · ${llmS.model}` : llmS.enabled ? '모델을 고르세요' : '사용 안 함';
     b.classList.toggle('on', llmOn());
     $('#btn-ai').hidden = !llmOn();
@@ -87,7 +87,8 @@
       llmS = LLM.settingsOf(Object.assign({}, llmS, { provider: 'builtin', baseUrl: rt.baseUrl || '', model: rt.model || llmS.model, apiKey: rt.apiKey || '', enabled: savedLlm ? llmS.enabled : true }));
       fillLlmForm();
       if (builtin.status !== before) {
-        if (builtin.status === 'loading') llmStatus('내장 AI 모델을 불러오는 중입니다… (처음에는 1~2분) 그동안 올린 서류는 규칙으로 먼저 읽고, 준비되면 AI로 다시 판독합니다.');
+        if (builtin.status === 'downloading') llmStatus(rt.message || '내장 AI를 내려받는 중입니다. 끝나면 자동으로 켜집니다.');
+        else if (builtin.status === 'loading') llmStatus('내장 AI 모델을 불러오는 중입니다… (처음에는 1~2분) 그동안 올린 서류는 규칙으로 먼저 읽고, 준비되면 AI로 다시 판독합니다.');
         else if (builtin.status === 'ready') llmStatus(`내장 AI 준비 완료 · ${llmS.model}${rt.message ? ' · ' + rt.message : ''}`, 'ok');
         else if (builtin.status === 'failed') llmStatus('내장 AI: ' + (rt.message || '시작하지 못했습니다'), 'err');
       }
@@ -96,7 +97,10 @@
         else scheduleAnalyze(0);
       }
     }
-    if (builtin.status === 'loading' || (!rt && builtin.tries < 8)) builtin.timer = setTimeout(pollBuiltin, 2000);
+    // 내려받기가 끝나면 run-llm이 상태 파일을 새로 쓰기까지 잠깐 비어 있음 → 내려받기를 봤으면 계속 확인
+    if (builtin.status === 'downloading') builtin.sawDownload = true;
+    if (builtin.status === 'loading' || (!rt && (builtin.tries < 8 || builtin.sawDownload))) builtin.timer = setTimeout(pollBuiltin, 2000);
+    else if (builtin.status === 'downloading') builtin.timer = setTimeout(pollBuiltin, 5000); // 수 분~수십 분 걸리므로 천천히
   }
   function whenIdle(fn) { if (busy) setTimeout(() => whenIdle(fn), 1000); else fn(); }
   function llmStatus(msg, cls) { const el = $('#llm-status'); el.textContent = msg; el.className = 'hint' + (cls ? ' ' + cls : ''); }

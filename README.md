@@ -10,11 +10,13 @@
 
 ## 사용 방법
 
-1. 이 페이지 위쪽 초록색 **Code → Download ZIP** 을 눌러 내려받습니다.
+1. 내려받기: 아래 둘 중 하나
+   - **완성본(내장 AI 포함)**: 담당자가 공유 드라이브·USB로 나눠 준 `출장증빙서류취합_내장AI포함_날짜.zip` → 인터넷 없이 바로 AI까지 사용
+   - **기본본**: 이 페이지 위쪽 초록색 **Code → Download ZIP** (AI 없이 약 55MB. 처음 실행할 때 내장 AI를 받을지 물어봄)
 2. ZIP **압축을 풉니다.** (ZIP 안에서 바로 실행하면 동작하지 않습니다)
 3. 압축을 푼 폴더의 **`start.bat`** 을 더블클릭합니다. 잠시 후 브라우저에 `http://localhost:8080/` 이 열립니다.
+   - 기본본은 처음에 "내장 AI를 내려받을까요? Y/N/S"를 묻습니다. **Y** 를 누르면 뒤에서 내려받고(수 GB), 그동안 페이지는 AI 없이 바로 쓸 수 있으며 다 받으면 AI가 자동으로 켜집니다. → [내장 AI](#내장-ai-ollama-설치-없이)
 4. 다 쓰면 검은 창을 닫습니다.
-5. (선택) AI 판독을 쓰려면 처음 한 번 **`get-llm.bat`** 을 실행해 내장 AI를 받아 둡니다 → [내장 AI](#내장-ai-ollama-설치-없이) 참고.
 
 - Python 등 **따로 설치할 것은 없습니다.** Windows에 기본으로 들어 있는 PowerShell로 동작합니다.
 - 인터넷 연결 없이도 동작합니다. (글자 인식 엔진·데이터가 폴더 안에 들어 있음)
@@ -59,7 +61,12 @@
 
 Ollama 등을 설치하지 않고, 폴더 안에 넣어 둔 **llama.cpp(`llama-server`) + Gemma 4 E4B 모델**로 AI 판독을 돌립니다. 설치·관리자 권한이 필요 없고, 한 번 받아 두면 인터넷 없이 동작합니다.
 
-1. 폴더의 **`get-llm.bat`** 을 한 번 실행합니다. 다음을 `llm` 폴더(와 `lib\paddleocr`)에 내려받습니다.
+1. 준비 — 아래 중 하나면 됩니다. 받는 것은 같습니다(`llm` 폴더와 `lib\paddleocr`).
+   - **완성본 ZIP**을 받았다면 할 일이 없습니다.
+   - `start.bat` 첫 실행 때 묻는 질문에 **Y** (받다가 창을 닫으면 다음 실행 때 묻지 않고 이어 받음. **S** 를 고르면 다시 묻지 않음 — `llm\no-ai.txt` 를 지우면 다시 물음)
+   - 또는 **`get-llm.bat`** 을 직접 실행 (진행 상황·오류를 자세히 볼 수 있음)
+
+   내려받는 것:
    - llama.cpp 실행 파일 (GitHub 최신 릴리스, Windows **Vulkan** 빌드 — NVIDIA·AMD·Intel 그래픽 모두 사용, GPU가 없으면 CPU)
    - Gemma 4 E4B 모델 `ggml-org/gemma-4-E4B-it-GGUF` 의 **Q4_K_M** + 이미지 인식 모듈(**mmproj**) — 수 GB
    - PP-OCRv5 한국어 글자 인식 모델(약 13MB, 위 '보완' 엔진용)
@@ -75,7 +82,10 @@ Ollama 등을 설치하지 않고, 폴더 안에 넣어 둔 **llama.cpp(`llama-s
   - `-Quant Q8_0` : 더 정확하지만 약 2배 큰 모델
   - `-HfBase https://사내미러` : Hugging Face가 막힌 경우 사내 미러 주소
   - `-LlamaZip <zip 경로>` : GitHub가 막힌 경우 미리 받아 둔 llama.cpp Windows zip
-- **여러 PC에 나눠 줄 때**: 인터넷이 되는 PC 한 대에서 `get-llm.bat` 을 실행한 뒤 **폴더 전체**를 공유 드라이브·USB로 복사해 주면, 받는 PC는 내려받기 없이 `start.bat` 만 실행하면 됩니다. (모델 파일이 커서 Windows 기본 '압축(ZIP) 폴더'로는 묶이지 않을 수 있습니다 — 폴더째 복사하거나 7-Zip을 쓰세요)
+- **여러 PC에 나눠 줄 때 (완성본 만들기)**: 인터넷이 되는 PC 한 대에서 **`make-bundle.bat`** 을 실행하면 `dist\출장증빙서류취합_내장AI포함_날짜.zip` 이 만들어집니다(모델을 아직 안 받았으면 먼저 받음). 이 ZIP을 공유 드라이브·USB로 나눠 주면, 받는 PC는 압축을 풀고 `start.bat` 만 실행하면 됩니다.
+  - 폴더에 둔 탑승권·영수증 등 개인 서류는 담기지 않습니다(실행에 필요한 파일만 골라 담음).
+  - 모든 그래픽카드에서 도는 Vulkan 빌드로 묶습니다. 옵션은 `get-llm.bat` 과 같습니다(예: `make-bundle.bat -Quant Q8_0`).
+  - ZIP이 수 GB라 GitHub(파일당 100MB, 릴리스 첨부 2GB 제한)에는 올릴 수 없습니다. Windows 기본 압축 풀기가 실패하면 7-Zip으로 푸세요. (폴더를 통째로 복사해 줄 때는 폴더에 개인 서류가 남아 있지 않은지 먼저 확인하세요)
 - 직접 넣어도 됩니다: `llm\bin\` 에 llama.cpp Windows zip의 내용(`llama-server.exe` 와 dll), `llm\models\` 에 모델 `.gguf` 와 `mmproj-*.gguf`. 다른 GGUF 비전 모델도 같은 방식으로 쓸 수 있습니다.
 - Mac·Linux: `llm/bin/llama-server`(또는 PATH의 `llama-server`)와 `llm/models/*.gguf` 가 있으면 `python3 serve.py` 가 함께 실행합니다.
 - 모델(Gemma 4)은 Google이 정한 라이선스 조건을 따릅니다. 여러 PC에 배포하기 전에 모델 페이지에서 조건을 확인하세요.
