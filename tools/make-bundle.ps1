@@ -4,10 +4,10 @@
 #
 #  - 개인 서류가 섞여 나가지 않도록 '실행에 필요한 파일'만 골라 담는다(허용 목록). 폴더에 둔 탑승권·영수증 등은 담기지 않음
 #  - 모델 파일은 이미 압축된 형태라 다시 압축하지 않고 그대로 담는다(시간 절약)
-#  - 옵션은 get-llm.bat과 같다 (예: make-bundle.bat -Quant Q8_0). 여러 PC에 나눠 줄 것이므로 GPU 종류와 상관없는 vulkan 빌드가 기본
+#  - 모델은 4비트 양자화(Q4_K_M 우선)로 담는다. 옵션은 get-llm.bat과 같다 (예: make-bundle.bat -Quant Q8_0). 여러 PC에 나눠 줄 것이므로 GPU 종류와 상관없는 vulkan 빌드가 기본
 param(
   [ValidateSet('vulkan', 'cpu', 'cuda')][string]$Build = 'vulkan',
-  [string]$Quant = 'Q4_K_M',
+  [string]$Quant = '4bit',
   [string]$Repo = 'ggml-org/gemma-4-E4B-it-GGUF',
   [string]$HfBase = 'https://huggingface.co',
   [string]$LlamaZip = ''
@@ -16,7 +16,8 @@ $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')).TrimEnd('\')
 
 # 1) 내장 AI·모델 준비 (이미 받아 둔 것은 건너뜀)
-$getArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $root 'llm\get-llm.ps1'), '-Build', $Build, '-Quant', $Quant, '-Repo', $Repo, '-HfBase', $HfBase)
+$getArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $root 'llm\get-llm.ps1'), '-Build', $Build, '-Quant', $Quant, '-HfBase', $HfBase)
+if ($PSBoundParameters.ContainsKey('Repo')) { $getArgs += @('-Repo', $Repo) }   # 주지 않으면 get-llm이 공식→대체 저장소 순으로 찾음
 if ($LlamaZip) { $getArgs += @('-LlamaZip', $LlamaZip) }
 & powershell @getArgs
 if ($LASTEXITCODE -ne 0) { throw '내장 AI를 준비하지 못해 완성본을 만들 수 없습니다. 위 오류를 확인하세요.' }

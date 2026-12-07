@@ -7,14 +7,18 @@
 #
 # 옵션 (get-llm.bat 뒤에 붙여도 됨)
 #   -Build vulkan|cpu|cuda   GPU 종류. vulkan(기본)은 NVIDIA·AMD·Intel 그래픽 모두에서 동작하고, GPU가 없으면 CPU로 돈다
-#   -Quant Q4_K_M            모델 양자화. Q4_K_M(기본, 가벼움) / Q8_0(더 정확, 약 2배 크기)
+#   -Quant 4bit              모델 양자화. 4bit(기본): 4비트 양자화 모델을 받는다 — Q4_K_M을 먼저 찾고, 없으면
+#                            Q4_K_S → Q4_0 → IQ4_XS → IQ4_NL → Q4_1 순 (Ollama gemma4:e4b 기본도 Q4_K_M)
+#                            Q8_0 등 파일 이름의 양자화 표기를 직접 줄 수도 있음 (더 정확, 약 2배 크기)
 #   -Repo  ggml-org/gemma-4-E4B-it-GGUF   Hugging Face 저장소 (다른 모델로 바꿀 때)
+#                            지정하지 않으면 ggml-org(llama.cpp 공식)에서 찾고, 4비트 파일이 없으면
+#                            unsloth → bartowski 저장소의 Gemma 4 E4B 4비트 파일을 찾는다
 #   -HfBase https://huggingface.co        사내 미러 주소 (Hugging Face가 막힌 경우)
 #   -LlamaZip <zip 경로 또는 URL>          llama.cpp zip을 직접 지정 (GitHub가 막힌 경우)
 #   -Force                    이미 있어도 다시 받기
 param(
   [ValidateSet('vulkan', 'cpu', 'cuda')][string]$Build = 'vulkan',
-  [string]$Quant = 'Q4_K_M',
+  [string]$Quant = '4bit',
   [string]$Repo = 'ggml-org/gemma-4-E4B-it-GGUF',
   [string]$HfBase = 'https://huggingface.co',
   [string]$LlamaZip = '',
@@ -102,24 +106,53 @@ if ((Test-Path $server) -and -not $Force) {
 
 # ───────────── 2) 모델 + 이미지 인식 모듈 ─────────────
 $have = @(Get-ChildItem $modelDir -Filter '*.gguf' -ErrorAction SilentlyContinue)
-$haveModel = $have | Where-Object { $_.Name -notmatch '(?i)^mmproj' }
+# 양자화 후보: '4bit'(기본)이면 4비트 형식을 순서대로, 아니면 준 값 하나
+$quants = if ($Quant -eq '4bit') { @('Q4_K_M', 'Q4_K_S', 'Q4_0', 'IQ4_XS', 'IQ4_NL', 'Q4_1') } else { @($Quant) }
+# 파일 이름 끝의 양자화 표기로 고른다 (Q4_0이 Q4_0_4_4 같은 ARM 전용 형식과 섞이지 않게). 나뉜 파일(-00001-of-00002)은 모두
+function Find-Quant($files, $q) {
+  $re = '(?i)[-_.]' + [regex]::Escape($q) + '(-\d{5}-of-\d{5})?\.gguf$'
+  $m = @($files | Where-Object { $_ -notmatch '(?i)mmproj' -and $_ -match $re })
+  if (-not $m.Count) { return @() }
+  # 같은 양자화가 여러 이름으로 있으면(예: unsloth의 UD-Q4_K_M) 일반 이름을 먼저
+  $plain = @($m | Where-Object { $_ -notmatch '(?i)(^|[-_/])UD-' })
+  if ($plain.Count) { $m = $plain }
+  $first = @($m | Sort-Object { $_.Length }, { $_ })[0] -replace '-\d{5}-of-\d{5}\.gguf$', ''
+  return @($m | Where-Object { $_ -eq $first -or $_ -like ($first + '-*-of-*.gguf') -or ($_ -replace '\.gguf$', '') -eq $first } | Sort-Object)
+}
+$isWanted = { param($name) $quants | Where-Object { $name -match ('(?i)[-_.]' + [regex]::Escape($_) + '(-\d{5}-of-\d{5})?\.gguf$') } }
+$haveModel = @($have | Where-Object { $_.Name -notmatch '(?i)^mmproj' -and (& $isWanted $_.Name) })
 $haveProj = $have | Where-Object { $_.Name -match '(?i)^mmproj' }
-if ($haveModel -and $haveProj -and -not $Force) {
+if ($haveModel.Count -and $haveProj -and -not $Force) {
   Say "[2/3] 모델: 이미 있습니다 ($($haveModel[0].Name), $($haveProj[0].Name))" 'Green'
 } else {
-  Say "[2/3] 모델을 내려받습니다: $Repo ($Quant)"
-  $info = Invoke-RestMethod -Uri "$HfBase/api/models/$Repo" -Headers $ua -UseBasicParsing
-  $files = @($info.siblings | ForEach-Object { $_.rfilename } | Where-Object { $_ -match '(?i)\.gguf$' })
-  $model = @($files | Where-Object { $_ -notmatch '(?i)mmproj' -and $_ -match [regex]::Escape($Quant) } | Sort-Object)
-  $projs = @($files | Where-Object { $_ -match '(?i)mmproj' })
-  $proj = @($projs | Where-Object { $_ -match '(?i)f16' }) + @($projs | Where-Object { $_ -match '(?i)q8_0' }) + $projs | Select-Object -First 1
-  if (-not $model.Count) {
-    Say "  $Repo 에 $Quant 모델 파일이 없습니다. 있는 파일:" 'Red'
-    $files | ForEach-Object { Say "    $_" }
-    throw "-Quant 값을 위 목록에 있는 것으로 바꿔 다시 실행하세요."
+  # 저장소: -Repo를 주지 않았으면 공식 저장소에서 찾고, 4비트 파일이 없으면 다른 잘 알려진 변환 저장소에서 찾는다
+  $repos = if ($PSBoundParameters.ContainsKey('Repo')) { @($Repo) } else { @($Repo, 'unsloth/gemma-4-E4B-it-GGUF', 'bartowski/google_gemma-4-E4B-it-GGUF') }
+  $model = @(); $proj = $null; $tried = @()
+  foreach ($r in $repos) {
+    try { $info = Invoke-RestMethod -Uri "$HfBase/api/models/$r" -Headers $ua -UseBasicParsing }
+    catch { $tried += "$r (열 수 없음)"; continue }
+    $files = @($info.siblings | ForEach-Object { $_.rfilename } | Where-Object { $_ -match '(?i)\.gguf$' })
+    foreach ($q in $quants) { $model = @(Find-Quant $files $q); if ($model.Count) { $Quant = $q; break } }
+    if (-not $model.Count) { $tried += "$r (있는 파일: $((($files | ForEach-Object { Split-Path $_ -Leaf }) -join ', ')))"; continue }
+    $projs = @($files | Where-Object { $_ -match '(?i)mmproj' })
+    $proj = @($projs | Where-Object { $_ -match '(?i)f16' }) + @($projs | Where-Object { $_ -match '(?i)q8_0' }) + $projs | Select-Object -First 1
+    $Repo = $r
+    break
   }
+  if (-not $model.Count) {
+    Say "  $($quants -join '/') 모델 파일을 찾지 못했습니다:" 'Red'
+    $tried | ForEach-Object { Say "    $_" }
+    throw "-Quant 값을 위 목록에 있는 양자화 표기(예: Q4_K_M)로, 또는 -Repo 를 다른 저장소로 바꿔 다시 실행하세요."
+  }
+  Say "[2/3] 모델을 내려받습니다: $Repo · $Quant$(if ($Quant -match '^I?Q4') { ' (4비트 양자화)' })"
+  # 다른 양자화로 받아 둔 모델이 있으면 치운다 (실행할 때 어느 것을 쓸지 헷갈리지 않게)
+  $old = @($have | Where-Object { $_.Name -notmatch '(?i)^mmproj' -and ($model | ForEach-Object { Split-Path $_ -Leaf }) -notcontains $_.Name })
+  if ($old.Count) { Say "  다른 양자화 모델은 지웁니다: $(($old | ForEach-Object Name) -join ', ')"; $old | Remove-Item -Force }
   if (-not $proj) { Say '  이 저장소에는 이미지 인식 모듈(mmproj)이 없습니다 → AI는 글자만 읽습니다.' 'Yellow' }
-  if ($Force) { $have | Remove-Item -Force }
+  # 이미지 인식 모듈도 모델과 같은 저장소의 것만 남긴다
+  $oldProj = @($have | Where-Object { $_.Name -match '(?i)^mmproj' -and (-not $proj -or $_.Name -ne (Split-Path $proj -Leaf)) })
+  if ($oldProj.Count) { $oldProj | Remove-Item -Force }
+  if ($Force) { $have | Remove-Item -Force -ErrorAction SilentlyContinue }
   foreach ($f in @($model) + @($proj | Where-Object { $_ })) {
     $out = Join-Path $modelDir (Split-Path $f -Leaf)
     if ((Test-Path $out) -and -not $Force) { Say "  이미 있음: $(Split-Path $f -Leaf)"; continue }

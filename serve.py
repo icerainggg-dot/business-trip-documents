@@ -72,7 +72,8 @@ def start_llm(port, ctx=16384):
     exe = exe or shutil.which('llama-server')
     mdir = os.path.join(LLM_DIR, 'models')
     ggufs = sorted(f for f in os.listdir(mdir) if f.lower().endswith('.gguf')) if os.path.isdir(mdir) else []
-    models = [f for f in ggufs if not f.lower().startswith('mmproj')]
+    # 모델이 여러 개면 4비트 양자화(Q4_K_M 등)를 먼저 쓴다
+    models = sorted((f for f in ggufs if not f.lower().startswith('mmproj')), key=lambda f: (not re.search(r'[-_.]I?Q4_', f, re.I), f))
     projs = [f for f in ggufs if f.lower().startswith('mmproj')]
     if not exe or not models:
         print('[AI] 내장 AI가 없습니다 (llm/bin/llama-server, llm/models/*.gguf). AI 없이도 사용할 수 있습니다.')

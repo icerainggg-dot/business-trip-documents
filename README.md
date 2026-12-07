@@ -68,7 +68,9 @@ Ollama 등을 설치하지 않고, 폴더 안에 넣어 둔 **llama.cpp(`llama-s
 
    내려받는 것:
    - llama.cpp 실행 파일 (GitHub 최신 릴리스, Windows **Vulkan** 빌드 — NVIDIA·AMD·Intel 그래픽 모두 사용, GPU가 없으면 CPU)
-   - Gemma 4 E4B 모델 `ggml-org/gemma-4-E4B-it-GGUF` 의 **Q4_K_M** + 이미지 인식 모듈(**mmproj**) — 수 GB
+   - Gemma 4 E4B 모델의 **4비트 양자화본(Q4_K_M)** + 이미지 인식 모듈(**mmproj**) — 수 GB. Ollama의 `gemma4:e4b` 기본과 같은 양자화입니다.
+     - llama.cpp 공식 저장소 `ggml-org/gemma-4-E4B-it-GGUF` 에서 찾고, Q4_K_M이 없으면 다른 4비트 형식(Q4_K_S → Q4_0 → IQ4_XS …)이나 다른 변환 저장소(unsloth, bartowski)의 4비트 파일을 받습니다. 8비트 이상은 자동으로 받지 않습니다.
+     - 예전에 다른 양자화로 받아 둔 모델이 있으면 지우고 4비트로 바꿉니다.
    - PP-OCRv5 한국어 글자 인식 모델(약 13MB, 위 '보완' 엔진용)
 2. **`start.bat`** 을 실행하면 웹페이지와 함께 AI가 켜지고, 페이지가 **자동으로 연결**합니다(서버 종류 `내장 AI`). 모델을 불러오는 1~2분 동안 올린 서류는 규칙으로 먼저 읽고, 준비되면 AI로 다시 판독합니다.
 3. 검은 창을 닫으면 AI도 함께 꺼집니다.
@@ -79,7 +81,8 @@ Ollama 등을 설치하지 않고, 폴더 안에 넣어 둔 **llama.cpp(`llama-s
 - AI 포트는 `start.bat` 의 `set LLM_PORT=8081` 에서 바꿀 수 있습니다. llama-server 옵션을 더 주려면 `llm\options.txt` 에 한 줄로 적습니다(예: `-ngl 20` 으로 GPU에 올릴 층 수 지정, `-c 32768` 로 컨텍스트 확대).
 - `get-llm.bat` 옵션 (뒤에 붙여 실행, 예: `get-llm.bat -Build cuda`)
   - `-Build vulkan|cpu|cuda` : 실행 파일 종류 (기본 vulkan. NVIDIA는 cuda가 더 빠를 수 있음)
-  - `-Quant Q8_0` : 더 정확하지만 약 2배 큰 모델
+  - `-Quant Q8_0` : 4비트 대신 8비트 (더 정확하지만 약 2배 크기). 기본은 `4bit`
+  - `-Repo 저장소이름` : 다른 Hugging Face 저장소에서 받기 (지정하면 그 저장소에서만 찾음)
   - `-HfBase https://사내미러` : Hugging Face가 막힌 경우 사내 미러 주소
   - `-LlamaZip <zip 경로>` : GitHub가 막힌 경우 미리 받아 둔 llama.cpp Windows zip
 - **여러 PC에 나눠 줄 때 (완성본 만들기)**: 인터넷이 되는 PC 한 대에서 **`make-bundle.bat`** 을 실행하면 `dist\출장증빙서류취합_내장AI포함_날짜.zip` 이 만들어집니다(모델을 아직 안 받았으면 먼저 받음). 이 ZIP을 공유 드라이브·USB로 나눠 주면, 받는 PC는 압축을 풀고 `start.bat` 만 실행하면 됩니다.

@@ -16,7 +16,8 @@ $log = Join-Path $here 'server.log'
 Remove-Item $rtFile -ErrorAction SilentlyContinue
 
 $ggufs = @(Get-ChildItem (Join-Path $here 'models') -Filter '*.gguf' -ErrorAction SilentlyContinue)
-$model = $ggufs | Where-Object { $_.Name -notmatch '(?i)^mmproj' } | Sort-Object Name | Select-Object -First 1
+# 모델이 여러 개면 4비트 양자화(Q4_K_M 등)를 먼저 쓴다
+$model = $ggufs | Where-Object { $_.Name -notmatch '(?i)^mmproj' } | Sort-Object @{ Expression = { if ($_.Name -match '(?i)[-_.]I?Q4_') { 0 } else { 1 } } }, Name | Select-Object -First 1
 $proj = $ggufs | Where-Object { $_.Name -match '(?i)^mmproj' } | Select-Object -First 1
 if (-not (Test-Path $server) -or -not $model) { exit 0 }   # 내장 AI 미설치
 
