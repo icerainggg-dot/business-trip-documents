@@ -60,6 +60,8 @@
         ort.env.wasm.wasmPaths = cfg.ortDir;
         // 멀티스레드는 COOP/COEP(교차 출처 격리)가 있어야 동작 → 없으면 1스레드
         ort.env.wasm.numThreads = global.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
+        // 추론은 별도 워커에서 (화면이 서류마다 1초 넘게 멈추지 않도록). 1280×960 검출 기준 화면 멈춤 1.2초 → 0.01초
+        ort.env.wasm.proxy = true;
         const opt = { executionProviders: ['wasm'], graphOptimizationLevel: 'all' };
         const recBuf = await fetchBuf(cfg.rec, '한국어 인식 모델(korean_PP-OCRv5_mobile_rec.onnx)');
         const [detBuf, dictTxt] = await Promise.all([

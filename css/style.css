@@ -30,6 +30,13 @@ button.ghost { color: var(--muted); }
 
 .remarks { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; }
 .remarks label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.car-opts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 12px; background: #f8f9fb; border-radius: 8px; font-size: 13px; }
+.car-opts[hidden] { display: none; }
+.car-opts label { flex-direction: row; align-items: center; gap: 6px; }
+.car-opts input[type=number] { width: 90px; }
+.car-opts input[type=checkbox] { width: auto; }
+.car-opts .row { display: flex; align-items: center; gap: 6px; }
+.car-opts label { color: var(--ink); white-space: nowrap; }
 textarea { font: inherit; color: inherit; width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; resize: vertical; }
 textarea:focus { outline: 2px solid var(--brand-soft); border-color: var(--brand); }
 button:disabled { opacity: .55; cursor: progress; }

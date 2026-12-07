@@ -21,3 +21,4 @@ llm/download/
 llm/runtime.json
 llm/server.log*
 llm/options.txt
+llm/session.key

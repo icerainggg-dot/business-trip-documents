@@ -33,11 +33,13 @@
   const ENGINE_LABEL = { tesseract: 'Tesseract', paddle: 'PP-OCRv5 한국어', both: 'Tesseract + PP-OCRv5' };
   let engine = 'tesseract';
   function setEngine(e) { engine = ENGINE_LABEL[e] ? e : 'tesseract'; }
+  // 서류마다 읽기 시작할 때의 엔진으로 끝까지 읽는다 (읽는 도중 화면에서 엔진을 바꿔도 섞이지 않게)
+  const engOf = doc => (doc && doc.engine) || engine;
 
   // 인식 결과 전체(text + 단어 좌표 words)를 돌려준다. psm을 주면 그 배치 방식으로 읽고 끝나면 기본값(6)으로 되돌림
   // doc을 주면 실제로 쓴 엔진을 doc.ocrEngine 에, PP-OCRv5 실패 이유를 doc.ocrFallback 에 적는다
   async function ocrData(source, onProgress, psm, doc) {
-    if (engine === 'paddle' && global.PaddleOcr && !(doc && doc.ocrFallback)) {
+    if (engOf(doc) === 'paddle' && global.PaddleOcr && !(doc && doc.ocrFallback)) {
       try {
         const r = await global.PaddleOcr.recognize(source, onProgress);
         if (doc) doc.ocrEngine = 'paddle';
@@ -61,7 +63,7 @@
   }
   // 보완 인식: '둘 다'일 때 같은 그림을 PP-OCRv5로 한 번 더 읽어 doc.altTexts 에 쌓는다 (실패해도 주 인식은 그대로)
   async function supplement(source, doc, onProgress) {
-    if (engine !== 'both' || !doc) return;
+    if (!doc || engOf(doc) !== 'both') return;
     if (!global.PaddleOcr) { doc.altError = 'PP-OCRv5 엔진을 불러오지 못했습니다'; return; }
     if (doc.altError) return;
     try {
@@ -141,7 +143,7 @@
     step('글자 인식 중');
     const base = toCanvas(img, 4000);
     const first = await ocrData(base, p => step('글자 인식 중', p), undefined, doc);
-    if (engine === 'both') { step('보완 인식 중(PP-OCRv5)'); await supplement(base, doc, p => step('보완 인식 중(PP-OCRv5)', p)); }
+    if (engOf(doc) === 'both') { step('보완 인식 중(PP-OCRv5)'); await supplement(base, doc, p => step('보완 인식 중(PP-OCRv5)', p)); }
     const X = global.Extract;
     if (!X) return first.text;
     // 마일리지·포인트 적립내역의 회색 편명(OZ8199, LJ7484 등)은 원본 크기로는 거의 못 읽음 → 확대해서 한 번 더 인식
@@ -199,7 +201,7 @@
       if (t.replace(/\s/g, '').length < 30) { // 스캔 PDF
         step(`PDF ${i}/${n}쪽 글자 인식`);
         const d = await ocrData(c, p => step(`PDF ${i}/${n}쪽 글자 인식`, p), undefined, doc);
-        if (engine === 'both') { step(`PDF ${i}/${n}쪽 보완 인식(PP-OCRv5)`); await supplement(c, doc, p => step(`PDF ${i}/${n}쪽 보완 인식(PP-OCRv5)`, p)); }
+        if (engOf(doc) === 'both') { step(`PDF ${i}/${n}쪽 보완 인식(PP-OCRv5)`); await supplement(c, doc, p => step(`PDF ${i}/${n}쪽 보완 인식(PP-OCRv5)`, p)); }
         t = await enrichTransport(d.text, d.words, () => {
           step(`PDF ${i}/${n}쪽 구간 재확인`);
           const big = page.getViewport({ scale: 3 });
@@ -244,6 +246,7 @@
   }
 
   async function ingest(doc, step) {
+    doc.engine = engine;
     const buf = await doc.file.arrayBuffer();
     doc.hash = doc.hash || fnv(buf);
     const ext = doc.ext;

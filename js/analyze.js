@@ -454,12 +454,12 @@
       const eff = num(trip.fuelEff);
       const cost = km && num(price) && eff ? Math.round(km * num(price) / eff) : null;
       const toll = dist.reduce((s, d) => s + (num(d.f.toll) || 0), 0) * (dist.length === 1 && trip.carRoundTrip ? 2 : 1);
-      car = { dist, fuel, km, price: num(price), fuelType, eff, cost, toll };
+      car = { dist, fuel, km, price: num(price), fuelType, eff, cost, toll, roundTrip: dist.length === 1 && !!trip.carRoundTrip };
       if (!dist.length) add('error', '자차', '유류비 기준 캡처는 있으나 지도앱 거리 캡처가 없습니다.', fuel.map(d => d.id));
       if (!fuel.length) add('error', '자차', '지도앱 거리 캡처는 있으나 유류비 기준(오피넷 등) 캡처가 없습니다.', dist.map(d => d.id));
       dist.filter(d => !num(d.f.km)).forEach(d => add('warn', '자차', `${d.name}: 거리(km)를 인식하지 못했습니다. 직접 입력하세요.`, [d.id]));
       fuel.filter(d => !num(d.f.fuelPrice)).forEach(d => add('warn', '자차', `${d.name}: 유류 단가(원/L)를 인식하지 못했습니다. 직접 입력하세요.`, [d.id]));
-      if (km && num(price) && !eff) add('info', '자차', '연비(km/L)를 입력하면 유류비가 자동 계산됩니다.');
+      if (km && num(price) && !eff) add('info', '자차', '1번 칸의 자차 연비(km/L)를 입력하면 유류비가 자동 계산됩니다.');
     }
 
     // ───────── 공문 / 교육 ─────────

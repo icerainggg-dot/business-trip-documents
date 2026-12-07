@@ -1,4 +1,5 @@
-# 출장비 증빙서류 취합 페이지용 로컬 웹서버 (start.bat에서 실행)
+# 출장비 증빙서류 취합 페이지용 로컬 웹서버 (Mac·Linux: python3 serve.py)
+# 이 PC에서만 접속 가능 (127.0.0.1). 같은 네트워크의 다른 PC에서는 열리지 않는다.
 # python -m http.server 와 같지만, 브라우저가 매번 최신 파일인지 확인하도록 Cache-Control: no-cache 를 붙인다.
 # (바뀌지 않은 파일은 304 응답으로 바로 끝나므로 느려지지 않음)
 #
@@ -8,6 +9,7 @@ import http.server
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -36,21 +38,28 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 
 # ───────────── 내장 AI (llama.cpp) ─────────────
+# 실행할 때마다 만드는 임의 API 키 (다른 웹사이트가 이 AI를 쓰지 못하게). 다시 쓸 때를 위해 llm/session.key 에도 둔다
+KEY_FILE = os.path.join(LLM_DIR, 'session.key')
+api_key = ''
+
+
 def write_runtime(status, port, model, vision, msg):
     with open(RUNTIME, 'w', encoding='utf-8') as f:
-        json.dump({'status': status, 'baseUrl': f'http://localhost:{port}/v1', 'model': model,
+        json.dump({'status': status, 'baseUrl': f'http://localhost:{port}/v1', 'model': model, 'apiKey': api_key,
                    'vision': vision, 'message': msg, 'time': time.strftime('%Y-%m-%dT%H:%M:%S')}, f, ensure_ascii=False)
 
 
 def healthy(port):
     try:
-        with urllib.request.urlopen(f'http://127.0.0.1:{port}/health', timeout=3) as r:
+        req = urllib.request.Request(f'http://127.0.0.1:{port}/health', headers={'Authorization': f'Bearer {api_key}'})
+        with urllib.request.urlopen(req, timeout=3) as r:
             return r.status == 200
     except Exception:
         return False
 
 
 def start_llm(port, ctx=16384):
+    global api_key
     try:
         os.remove(RUNTIME)
     except OSError:
@@ -70,16 +79,21 @@ def start_llm(port, ctx=16384):
         return None
     alias = re.sub(r'-0+1-of-\d+$', '', os.path.splitext(models[0])[0]).lower()
     vision = bool(projs)
+    if os.path.isfile(KEY_FILE):
+        api_key = open(KEY_FILE, encoding='utf-8').read().strip()
     if healthy(port):
         write_runtime('ready', port, alias, vision, '이미 실행 중인 내장 AI에 연결')
         print(f'[AI] 이미 실행 중인 내장 AI를 사용합니다 (포트 {port})')
         return None
+    api_key = secrets.token_hex(24)
+    with open(KEY_FILE, 'w', encoding='utf-8') as f:
+        f.write(api_key)
     extra = []
     opt = os.path.join(LLM_DIR, 'options.txt')
     if os.path.isfile(opt):
         extra = open(opt, encoding='utf-8').read().split()
     base = [exe, '-m', os.path.join(mdir, models[0]), '--alias', alias, '--host', '127.0.0.1', '--port', str(port),
-            '-c', str(ctx), '-np', '1', '--jinja'] + extra
+            '-c', str(ctx), '-np', '1', '--jinja', '--api-key', api_key] + extra
     if projs:
         base += ['--mmproj', os.path.join(mdir, projs[0])]
     tries = [('GPU', [])] + ([] if ('-ngl' in extra or '--n-gpu-layers' in extra) else [('CPU', ['-ngl', '0'])])
@@ -118,7 +132,7 @@ if __name__ == '__main__':
     llm = start_llm(llm_port)
     print(f'http://localhost:{port}/ 에서 서비스 중')
     try:
-        http.server.ThreadingHTTPServer(('0.0.0.0', port), Handler).serve_forever()
+        http.server.ThreadingHTTPServer(('127.0.0.1', port), Handler).serve_forever()
     finally:
         if llm and llm.get('p') and llm['p'].poll() is None:
             llm['p'].terminate()

@@ -4,6 +4,8 @@
 #  - 상태를 llm\runtime.json 에 기록 → 페이지가 읽고 자동으로 연결 (loading → ready | failed)
 #  - GPU 메모리가 모자라 시작에 실패하면 CPU로 다시 시도한다
 #  - 추가 옵션은 llm\options.txt 한 줄에 적으면 그대로 붙는다 (예: -c 32768 또는 -ngl 20)
+#  - 실행할 때마다 임의 API 키를 만들어 걸어 둔다 → 브라우저에서 연 다른 웹사이트는 이 AI를 쓸 수 없고,
+#    키는 runtime.json(이 페이지와 같은 주소에서만 읽힘)으로 페이지에만 전달된다
 param([int]$Port = 8081, [int]$Ctx = 16384)
 
 $ErrorActionPreference = 'Stop'
@@ -21,14 +23,22 @@ if (-not (Test-Path $server) -or -not $model) { exit 0 }   # 내장 AI 미설치
 # 모델 이름: 파일 이름에서 (gemma-4-E4B-it-Q4_K_M.gguf → gemma-4-e4b-it-q4_k_m)
 $alias = ($model.BaseName -replace '-0+1-of-\d+$', '').ToLower()
 
+# API 키: 이미 켜져 있는 내장 AI를 다시 쓸 때를 위해 llm\session.key 에도 둔다
+$keyFile = Join-Path $here 'session.key'
+function New-Key { $b = New-Object byte[] 24; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); -join ($b | ForEach-Object { $_.ToString('x2') }) }
+$key = ''
+
 function Write-Runtime($status, $msg) {
-  $o = [ordered]@{ status = $status; baseUrl = "http://localhost:$Port/v1"; model = $alias; vision = [bool]$proj; message = $msg; time = (Get-Date).ToString('s') }
+  $o = [ordered]@{ status = $status; baseUrl = "http://localhost:$Port/v1"; model = $alias; apiKey = $key; vision = [bool]$proj; message = $msg; time = (Get-Date).ToString('s') }
   [IO.File]::WriteAllText($rtFile, ($o | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
 }
-function Test-Health { try { (Invoke-WebRequest "http://127.0.0.1:$Port/health" -UseBasicParsing -TimeoutSec 3).StatusCode -eq 200 } catch { $false } }
+function Test-Health { try { (Invoke-WebRequest "http://127.0.0.1:$Port/health" -UseBasicParsing -TimeoutSec 3 -Headers @{ Authorization = "Bearer $key" }).StatusCode -eq 200 } catch { $false } }
 
 # 이미 켜져 있는 내장 AI(다른 창)가 있으면 그대로 사용
+if (Test-Path $keyFile) { $key = (Get-Content $keyFile -Raw).Trim() }
 if (Test-Health) { Write-Runtime 'ready' '이미 실행 중인 내장 AI에 연결'; Write-Host "[AI] 이미 실행 중인 내장 AI를 사용합니다 (포트 $Port)"; exit 0 }
+$key = New-Key
+[IO.File]::WriteAllText($keyFile, $key)
 
 $extra = @()
 $optFile = Join-Path $here 'options.txt'
@@ -36,7 +46,7 @@ if (Test-Path $optFile) { $extra = @((Get-Content $optFile -Raw).Trim() -split '
 
 function Start-Llm([string[]]$gpuArgs) {
   $a = @('-m', "`"$($model.FullName)`"", '--alias', $alias, '--host', '127.0.0.1', '--port', "$Port",
-            '-c', "$Ctx", '-np', '1', '--jinja') + $gpuArgs + $extra
+            '-c', "$Ctx", '-np', '1', '--jinja', '--api-key', $key) + $gpuArgs + $extra
   if ($proj) { $a += @('--mmproj', "`"$($proj.FullName)`"") }
   # -NoNewWindow: 같은 콘솔에 붙어 있으므로 start.bat 창을 닫으면 함께 종료됨
   Start-Process -FilePath $server -ArgumentList $a -NoNewWindow -PassThru `

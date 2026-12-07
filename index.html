@@ -23,6 +23,12 @@
       <form id="trip" class="remarks" autocomplete="off">
         <label>출발 특이사항<textarea name="remarkOut" rows="2" placeholder="예: 교육 시작이 09시라 전날 출발"></textarea></label>
         <label>도착 특이사항<textarea name="remarkBack" rows="2" placeholder="예: 업무 지연으로 다음 날 복귀"></textarea></label>
+        <div id="car-opts" class="car-opts" hidden>
+          <b>자차 유류비</b>
+          <label>연비<span class="row"><input name="fuelEff" type="number" min="1" max="60" step="0.1" placeholder="예: 12.5"> km/L</span></label>
+          <label class="chk"><input type="checkbox" name="carRoundTrip"> 거리 캡처가 편도 1장이면 왕복(×2)으로 계산</label>
+          <small class="hint">유류비 = 거리 × 유가 ÷ 연비. 이 PC의 브라우저에 기억합니다.</small>
+        </div>
       </form>
     </section>
 

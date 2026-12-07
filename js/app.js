@@ -12,8 +12,24 @@
   const tripForm = $('#trip');
   function trip() {
     const f = tripForm.elements;
-    return { remarkOut: f.remarkOut.value.trim(), remarkBack: f.remarkBack.value.trim() };
+    return {
+      remarkOut: f.remarkOut.value.trim(), remarkBack: f.remarkBack.value.trim(),
+      fuelEff: f.fuelEff.value.trim(), carRoundTrip: f.carRoundTrip.checked,
+    };
   }
+  // 자차 연비·왕복 여부는 차마다 같으므로 이 브라우저에 기억
+  const CAR_KEY = 'btd.car';
+  try {
+    const c = JSON.parse(localStorage.getItem(CAR_KEY) || '{}');
+    tripForm.elements.fuelEff.value = c.fuelEff || ''; tripForm.elements.carRoundTrip.checked = !!c.carRoundTrip;
+  } catch (e) { /* 저장값 없음 */ }
+  tripForm.addEventListener('input', e => {
+    if (e.target.name === 'fuelEff' || e.target.name === 'carRoundTrip') {
+      const t = trip();
+      try { localStorage.setItem(CAR_KEY, JSON.stringify({ fuelEff: t.fuelEff, carRoundTrip: t.carRoundTrip })); } catch (err) { /* 저장 불가 */ }
+      scheduleAnalyze();
+    }
+  });
 
   // ───────────────────────── AI(로컬 LLM) 연결 설정 ─────────────────────────
   // 설정은 이 브라우저에만 저장 (서버 종류·주소·모델 등을 그때그때 바꿔 쓸 수 있음)
@@ -47,7 +63,7 @@
     const f = llmForm.elements;
     const prov = f.provider.value;
     if (prov !== llmS.provider) { f.baseUrl.value = ''; f.model.value = ''; $('#llm-models').innerHTML = ''; }
-    if (prov === 'builtin' && builtin.rt) { f.baseUrl.value = builtin.rt.baseUrl || ''; f.model.value = f.model.value || builtin.rt.model || ''; }
+    if (prov === 'builtin' && builtin.rt) { f.baseUrl.value = builtin.rt.baseUrl || ''; f.model.value = f.model.value || builtin.rt.model || ''; f.apiKey.value = builtin.rt.apiKey || ''; }
     llmS = LLM.settingsOf({
       enabled: f.enabled.checked, provider: prov, baseUrl: f.baseUrl.value.trim(), model: f.model.value.trim(),
       apiKey: f.apiKey.value.trim(), vision: f.vision.value, think: f.think.checked,
@@ -68,7 +84,7 @@
     builtin.tries++;
     // 저장된 설정이 없으면(처음 쓰는 PC) 내장 AI를 자동으로 켬. 다른 서버(Ollama 등)를 쓰던 설정은 건드리지 않음
     if (rt && (!savedLlm || llmS.provider === 'builtin')) {
-      llmS = LLM.settingsOf(Object.assign({}, llmS, { provider: 'builtin', baseUrl: rt.baseUrl || '', model: rt.model || llmS.model, enabled: savedLlm ? llmS.enabled : true }));
+      llmS = LLM.settingsOf(Object.assign({}, llmS, { provider: 'builtin', baseUrl: rt.baseUrl || '', model: rt.model || llmS.model, apiKey: rt.apiKey || '', enabled: savedLlm ? llmS.enabled : true }));
       fillLlmForm();
       if (builtin.status !== before) {
         if (builtin.status === 'loading') llmStatus('내장 AI 모델을 불러오는 중입니다… (처음에는 1~2분) 그동안 올린 서류는 규칙으로 먼저 읽고, 준비되면 AI로 다시 판독합니다.');
@@ -244,8 +260,14 @@
     const ext = (file.name.split('.').pop() || '').toLowerCase();
     return { id: 'd' + (++state.seq), file, name: file.name, ext, hash, status: 'queued', step: '대기', f: { type: 'other', dir: 'auto' } };
   }
-  async function addFiles(files) {
-    const list = [...files];
+  // 여러 번 빠르게 끌어다 놓아도 같은 파일이 두 번 등록되지 않도록 한 묶음씩 차례로 처리
+  let addChain = Promise.resolve();
+  function addFiles(files) {
+    const list = [...files]; // 입력칸을 비우기 전에 목록을 복사
+    addChain = addChain.then(() => addFilesNow(list), e => { console.error(e); return addFilesNow(list); });
+    return addChain;
+  }
+  async function addFilesNow(list) {
     const skipped = [];
     for (const file of list) {
       const hash = await hashOf(file);
@@ -509,6 +531,7 @@
     $('#result').hidden = !finished.length;
     if (!finished.length) return;
     state.result = analyze(trip(), finished, llmOn() ? ai.plan : null);
+    $('#car-opts').hidden = !state.result.car;
     renderResult(state.result);
   }
 
@@ -532,7 +555,7 @@
         <div><b>${r.period.start ? `${r.period.start} ~ ${r.period.end}` : '미정'}</b><span>출장기간${r.period.days ? ` (${r.period.days > 1 ? r.period.days - 1 + '박 ' : ''}${r.period.days}일)` : ''}${r.period.src ? ' · ' + r.period.src : ''}</span></div>
         <div><b>${won(r.totals.transport)}</b><span>교통비 (영수증 기준)</span></div>
         <div><b>${won(r.totals.lodging)}</b><span>숙박비</span></div>
-        ${r.car ? `<div><b>${r.car.km ? r.car.km.toLocaleString('ko-KR') + 'km' : '거리 미상'}</b><span>자차 이동거리</span></div>` : ''}
+        ${r.car ? `<div><b>${r.car.cost != null ? won(r.car.cost) : r.car.km ? r.car.km.toLocaleString('ko-KR') + 'km' : '거리 미상'}</b><span>${r.car.cost != null ? `자차 유류비 (${r.car.km.toLocaleString('ko-KR')}km)` : '자차 이동거리 · 연비 입력 시 유류비 계산'}</span></div>` : ''}
         <div class="${nE ? 'bad' : nW ? 'mid' : 'good'}"><b>${nE ? `보완 ${nE}건` : nW ? `확인 ${nW}건` : '이상 없음'}</b><span>점검 결과</span></div>
       </div>
       ${pending ? `<p class="hint">아직 ${pending}개 파일을 처리 중입니다. 완료되면 결과가 갱신됩니다.</p>` : ''}
@@ -578,7 +601,8 @@
         ${col('도착', r.back.map(legCard).join(''))}
       </div>
       ${car ? `<div class="car"><h4>자차 이용</h4>
-        <p>거리 <b>${car.km ? car.km.toLocaleString('ko-KR') + 'km' : '?'}</b> · ${esc(car.fuelType || '유종')} 단가 <b>${car.price ? car.price.toLocaleString('ko-KR') + '원/L' : '?'}</b>${car.toll ? ` · 통행료 <b>${won(car.toll)}</b>` : ''}</p>
+        <p>거리 <b>${car.km ? car.km.toLocaleString('ko-KR') + 'km' : '?'}</b>${car.roundTrip ? ' (편도×2)' : ''} · ${esc(car.fuelType || '유종')} 단가 <b>${car.price ? car.price.toLocaleString('ko-KR') + '원/L' : '?'}</b> · 연비 <b>${car.eff ? car.eff + 'km/L' : '미입력'}</b>${car.toll ? ` · 통행료 <b>${won(car.toll)}</b>` : ''}</p>
+        <p>유류비 <b>${car.cost != null ? won(car.cost) : '계산 불가'}</b>${car.cost != null ? ` = ${car.km.toLocaleString('ko-KR')}km × ${car.price.toLocaleString('ko-KR')}원/L ÷ ${car.eff}km/L` : car.eff ? ' (거리·단가를 확인하세요)' : ' (위 1번 칸에 연비를 입력하세요)'}${car.cost != null && car.toll ? ` · 통행료 포함 <b>${won(car.cost + car.toll)}</b>` : ''}</p>
         <p class="files">거리 캡처: ${car.dist.map(docLink).join(', ') || '<em>없음</em>'} · 유가 캡처: ${car.fuel.map(docLink).join(', ') || '<em>없음</em>'}</p></div>` : ''}
       ${r.officials.length ? `<div class="car"><h4>공문·일정안내</h4>${r.officials.map(o => `<p>${docLink(o)} ${o.f.title ? '· ' + esc(o.f.title) : ''} ${o.f.periodStart ? `· ${esc(o.f.periodStart)} ~ ${esc(o.f.periodEnd || o.f.periodStart)}` : ''}</p>`).join('')}</div>` : ''}`;
   }

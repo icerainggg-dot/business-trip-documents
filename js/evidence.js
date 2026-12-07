@@ -106,7 +106,8 @@
     }
     if (res.car) {
       const c = res.car;
-      const info = [c.km ? `거리 ${c.km.toLocaleString('ko-KR')}km` : '', c.price ? `${c.fuelType || '유가'} ${c.price.toLocaleString('ko-KR')}원/L` : ''].filter(Boolean).join(', ');
+      const info = [c.km ? `거리 ${c.km.toLocaleString('ko-KR')}km${c.roundTrip ? '(왕복)' : ''}` : '', c.price ? `${c.fuelType || '유가'} ${c.price.toLocaleString('ko-KR')}원/L` : '',
+        c.eff ? `연비 ${c.eff}km/L` : '', c.cost != null ? `유류비 ${c.cost.toLocaleString('ko-KR')}원` : ''].filter(Boolean).join(', ');
       tables.push({ rows: [
         { type: 'head', title: '자차 이용' + (info ? ` (${info})` : '') },
         { type: 'pair', cells: [c.dist.length ? c.dist.map(d => ({ doc: d })) : [{ note: '(거리 캡처 미제출)' }], c.fuel.length ? c.fuel.map(d => ({ doc: d })) : [{ note: '(유가 캡처 미제출)' }]] },
