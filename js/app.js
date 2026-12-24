@@ -33,10 +33,13 @@
 
   // ───────────────────────── AI(로컬 LLM) 연결 설정 ─────────────────────────
   // 설정은 이 브라우저에만 저장 (서버 종류·주소·모델 등을 그때그때 바꿔 쓸 수 있음)
-  const LLM_KEY = 'btd.llm';
+  // 홈페이지 안에 넣어 쓰면(js/host.js) AI 주소·모델은 홈페이지가 정하고, 사용자는 켜고 끄기만 한다
+  const HOST = window.BTD_HOST || null;
+  const LLM_KEY = HOST ? 'btd.llm.host' : 'btd.llm';
   const llmForm = $('#llm');
   const savedLlm = (() => { try { return JSON.parse(localStorage.getItem(LLM_KEY) || 'null'); } catch (e) { return null; } })();
-  let llmS = LLM.settingsOf(savedLlm);
+  const hostSettings = enabled => LLM.settingsOf({ enabled, provider: 'host', baseUrl: HOST.baseUrl, model: HOST.model, vision: 'off', maxTextChars: HOST.maxTextChars || LLM.DEFAULTS.maxTextChars });
+  let llmS = HOST ? hostSettings(!(savedLlm && savedLlm.enabled === false)) : LLM.settingsOf(savedLlm);
   // 내장 AI: start.bat이 llm 폴더의 llama.cpp를 함께 띄우면 llm/runtime.json에 상태(loading·ready·failed)를 기록함
   const builtin = { rt: null, status: '', tries: 0, timer: 0 };
   const builtinReady = () => builtin.status === 'ready';
@@ -61,6 +64,11 @@
   }
   function readLlmForm() {
     const f = llmForm.elements;
+    if (HOST) {
+      llmS = hostSettings(f.enabled.checked);
+      try { localStorage.setItem(LLM_KEY, JSON.stringify({ enabled: llmS.enabled })); } catch (e) { /* 저장 불가: 이번 세션만 사용 */ }
+      return fillLlmForm();
+    }
     const prov = f.provider.value;
     if (prov !== llmS.provider) { f.baseUrl.value = ''; f.model.value = ''; $('#llm-models').innerHTML = ''; }
     if (prov === 'builtin' && builtin.rt) { f.baseUrl.value = builtin.rt.baseUrl || ''; f.model.value = f.model.value || builtin.rt.model || ''; f.apiKey.value = builtin.rt.apiKey || ''; }
@@ -74,6 +82,7 @@
   }
   // 내장 AI 상태 확인: 처음 몇 번(파일이 아직 안 써졌을 수 있음)과 불러오는 동안 2초마다 다시 읽음
   async function pollBuiltin() {
+    if (HOST) return;
     clearTimeout(builtin.timer);
     let rt = null;
     if (location.protocol !== 'file:') {
@@ -203,7 +212,7 @@
     if (v === 'paddle' || v === 'both') {
       const fb = v === 'both' ? 'Tesseract로만 읽습니다' : 'Tesseract로 읽습니다';
       if (paddleOk === false) {
-        msg = `한국어 인식 모델 파일(lib/paddleocr/korean_PP-OCRv5_mobile_rec.onnx)이 없습니다. 폴더의 <code>get-ocr-model.bat</code>(또는 <code>get-llm.bat</code>)을 한 번 실행해 내려받은 뒤(약 13MB) 이 페이지를 새로 고치세요. 그전까지는 ${fb}.`; cls = 'err';
+        msg = HOST ? `서버에 PP-OCRv5 한국어 모델이 없습니다. 모델을 넣기 전까지는 ${fb}.` : `한국어 인식 모델 파일(lib/paddleocr/korean_PP-OCRv5_mobile_rec.onnx)이 없습니다. 폴더의 <code>get-ocr-model.bat</code>(또는 <code>get-llm.bat</code>)을 한 번 실행해 내려받은 뒤(약 13MB) 이 페이지를 새로 고치세요. 그전까지는 ${fb}.`; cls = 'err';
       } else if (paddleErr) { msg = `PP-OCRv5를 준비하지 못했습니다: ${esc(paddleErr)} — ${fb}.`; cls = 'err'; }
       else if (v === 'both') msg = 'Tesseract로 읽고 PP-OCRv5 한국어로 한 번 더 읽습니다. 규칙 인식의 빈 칸을 PP-OCRv5 결과로 채우고, AI(VLM)에는 서류 이미지와 두 엔진의 글자를 함께 보내 서로 맞춰 보게 합니다. 서류마다 몇 초 더 걸립니다.' + (paddleOk ? '' : ' (모델 확인 중…)');
       else msg = '한국어 전용 PP-OCRv5 모델로 읽습니다. 이 PC 안에서만 처리되며, 처음 한 번은 엔진을 불러오느라 몇 초 걸립니다.' + (paddleOk ? '' : ' (모델 확인 중…)');
@@ -687,8 +696,16 @@
       await runPlan();
     } finally { btn.disabled = false; }
   });
+  if (HOST) {
+    document.documentElement.classList.add('hosted');
+    $('#privacy').textContent = '영수증·확인서·지도 캡처·공문을 한꺼번에 올리면 자동으로 분류하고, 빠진 서류와 불일치 항목을 알려줍니다. 파일은 이 브라우저 안에서 읽습니다. AI를 켜 두면 서류에서 읽은 글자와 파일 이름, 특이사항을 홈페이지의 AI 모델로 보냅니다.';
+    $('#llm-desc').textContent = `서류에서 읽은 글자를 ${HOST.name || '홈페이지'}의 모델(${HOST.model})이 다시 판독하고 여정과 점검 결과를 정리합니다. 이미지는 보내지 않습니다. 끄거나 연결되지 않으면 규칙으로만 정리합니다.`;
+    $('#llm-box h2 .step').nextSibling.textContent = 'AI 판독 ';
+    // 메뉴를 옮기거나 창을 닫으면 올린 서류가 사라지므로 먼저 묻는다
+    window.addEventListener('beforeunload', e => { if (state.docs.length) e.preventDefault(); });
+  }
   fillLlmForm();
-  if (llmS.enabled && llmS.provider !== 'builtin') { $('#llm-box').open = !llmS.model; refreshModels(true); }
+  if (!HOST && llmS.enabled && llmS.provider !== 'builtin') { $('#llm-box').open = !llmS.model; refreshModels(true); }
   pollBuiltin();
 
   $('#btn-reset').addEventListener('click', () => {
