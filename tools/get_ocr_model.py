@@ -1,10 +1,9 @@
-"""PP-OCRv5 한국어 글자 인식 모델 내려받기 (Mac·Linux용, 한 번만 하면 됨)
+"""PP-OCRv5 한국어 글자 인식 모델 내려받기 (이미지를 빌드하기 전에 한 번)
 
     python3 tools/get_ocr_model.py
 
 - 받는 파일: korean_PP-OCRv5_mobile_rec (PaddleOCR 공식 모델을 ONNX로 바꾼 것, RapidOCR 배포본, Apache-2.0, 약 13MB)
 - 받은 파일의 SHA-256을 확인해 내용이 정확히 같을 때만 lib/paddleocr 에 저장한다
-- Windows에서는 폴더의 get-ocr-model.bat 을 더블클릭한다
 """
 import hashlib
 import os

@@ -9,7 +9,7 @@ ppocrv5_korean_dict.txt            PaddleOCR ppocr/utils/dict/ppocrv5_korean_dic
 korean_PP-OCRv5_mobile_rec.onnx    PaddleOCR korean_PP-OCRv5_mobile_rec (한국어·영문·숫자 읽기)  cd6e2ea50f6943ca7271eb8c56a877a5a90720b7047fe9c41a2e541a25773c9b
                                    ONNX 변환본 — RapidOCR v3.10.0 배포본(korean_PP-OCRv5_rec_mobile)
                                    Apache-2.0. 용량(약 13MB) 때문에 기본으로 들어 있지 않음 →
-                                   폴더의 get-ocr-model.bat (Mac·Linux: python3 tools/get_ocr_model.py) 로 한 번 내려받는다.
+                                   python3 tools/get_ocr_model.py 로 한 번 내려받는다.
                                    스크립트는 위 SHA-256이 맞을 때만 저장한다.
 
 PaddleOCR: https://github.com/PaddlePaddle/PaddleOCR
