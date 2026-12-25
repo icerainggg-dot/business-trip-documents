@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>출장비 증빙서류 취합</title>
+<title>출장비 증빙서류</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='1' width='12' height='14' rx='2' fill='%231f5fbf'/%3E%3Cpath d='M5 5h6M5 8h6M5 11h4' stroke='white' stroke-width='1.4'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/style.css">
 </head>
@@ -11,12 +11,16 @@
 <div id="app">
   <header class="top">
     <div class="wrap">
-      <h1>출장비 증빙서류 취합</h1>
-      <p class="sub" id="privacy">영수증·확인서·지도 캡처·공문을 한꺼번에 올리면 자동으로 분류하고, 빠진 서류와 불일치 항목을 알려줍니다. 파일은 이 PC의 브라우저 안에서만 처리되며 서버로 전송되지 않습니다.</p>
+      <div class="top-row">
+        <h1>출장비 증빙서류</h1>
+        <nav class="menu" aria-label="메뉴"><a href="#collect" data-view="collect">증빙서류 취합</a><a href="#verify" data-view="verify">증빙서류 검증</a></nav>
+      </div>
+      <p class="sub" id="privacy" data-for="collect">영수증·확인서·지도 캡처·공문을 한꺼번에 올리면 자동으로 분류하고, 빠진 서류와 불일치 항목을 알려줍니다. 파일은 이 PC의 브라우저 안에서만 처리되며 서버로 전송되지 않습니다.</p>
+      <p class="sub" data-for="verify" hidden>취합한 증빙서류를 기관 여비규정에 따라 검증합니다. 규정에서 확인되지 않는 내용은 공무원여비 100문100답을 참고합니다.</p>
     </div>
   </header>
 
-  <main class="wrap">
+  <main class="wrap" id="view-collect">
     <!-- 1. 특이사항 -->
     <section class="card">
       <h2><span class="step">1</span>특이사항 <small>선택 입력 · 적은 내용이 증빙서류의 출발/도착 칸에 그대로 들어갑니다</small></h2>
@@ -101,8 +105,97 @@
       <div id="docs" class="docs"></div>
     </section>
   </main>
+
+  <main class="wrap" id="view-verify" hidden>
+    <!-- 기준자료 -->
+    <section class="card">
+      <details id="v-ref" class="llm-box">
+        <summary><h2><span class="step">0</span>기준자료 <small id="v-ref-badge"></small></h2></summary>
+        <p class="hint">여비규정(1순위)과 공무원여비 100문100답(2순위)은 조문·문답 단위로 나눠 검색에 씁니다. 등록한 파일과 운임표는 이 PC의 브라우저에만 보관됩니다.</p>
+        <div class="ref-grid">
+          <label class="ref-slot"><b>① 기관 여비규정</b><span id="v-reg-state">등록되지 않음</span><input type="file" data-doc="reg" accept=".hwpx,.pdf"></label>
+          <label class="ref-slot"><b>② 공무원여비 100문100답</b><span id="v-qa-state">등록되지 않음</span><input type="file" data-doc="qa" accept=".pdf,.hwpx"></label>
+        </div>
+        <p id="v-ref-msg" class="hint" aria-live="polite"></p>
+
+        <h3>③ 월별 운임표 <small class="hint">항공사별 항공운임표(탑승월 기준)와 KTX 운임표</small></h3>
+        <div class="row-acts">
+          <label class="btn"><input type="file" id="v-fare-file" multiple accept=".pdf,image/*" hidden>운임표 PDF 올리기</label>
+          <button type="button" id="v-fare-paste">표 붙여넣기·직접 입력</button>
+        </div>
+        <div id="v-fare-drafts"></div>
+        <div id="v-fare-list"></div>
+
+        <details class="rates"><summary>지급 기준 금액 (별표 1 등) 보기·바꾸기</summary><form id="v-rates" class="grid-form" autocomplete="off"></form></details>
+        <div class="row-acts end">
+          <button type="button" id="v-export" title="규정·100문100답·운임표·지급 기준을 파일 하나로 저장">기준자료 내보내기</button>
+          <label class="btn"><input type="file" id="v-import" accept=".json" hidden>기준자료 가져오기</label>
+        </div>
+        <p class="hint small">내보낸 <code>rules-data.json</code>을 폴더의 <code>rules</code> 안에 넣어 나눠 주면, 받는 PC에서는 자동으로 등록됩니다.</p>
+      </details>
+    </section>
+
+    <section class="card" id="v-empty"><p class="hint">검증할 서류가 없습니다. 먼저 <a href="#collect">증빙서류 취합</a>에서 서류를 올려 주세요.</p></section>
+
+    <div id="v-main" hidden>
+      <section class="card">
+        <h2><span class="step">1</span>출장 정보 <small>취합 결과로 채운 값은 확인 후 고쳐 주세요</small></h2>
+        <form id="v-trip" class="grid-form" autocomplete="off">
+          <label>출장 종류<select name="kind"></select></label>
+          <label>직위<select name="grade"></select></label>
+          <label>근무지<input name="work" placeholder="예: 제주"></label>
+          <label>출장지<input name="dest" placeholder="예: 서울"></label>
+          <label>행사(업무) 시작<span class="row"><input name="startDate" type="date" aria-label="시작일"><input name="startTime" type="time" aria-label="시작 시각"></span></label>
+          <label>행사(업무) 종료<span class="row"><input name="endDate" type="date" aria-label="종료일"><input name="endTime" type="time" aria-label="종료 시각"></span></label>
+          <label>정상경로<input name="route" placeholder="예: 제주-김포"></label>
+          <label>정산 신청일<input name="settleDate" type="date"></label>
+          <label data-kind="outside edu">전일출발<select name="prevDay"><option value="auto">자동 (오전 시작이면 인정)</option><option value="yes">인정</option><option value="no">인정 안 함</option></select></label>
+          <label data-kind="outside edu">공단 차량 이용일수<input name="carDays" type="number" min="0" step="1" placeholder="0"></label>
+          <label data-kind="outside edu day">제공받은 식사 수<input name="freeMeals" type="number" min="0" step="1" placeholder="0"></label>
+          <label data-kind="outside edu">친지 집 등 숙박(박)<input name="friendNights" type="number" min="0" step="1" placeholder="0"></label>
+          <label data-kind="outside edu">자가 숙박(박)<input name="selfNights" type="number" min="0" step="1" placeholder="0"></label>
+          <label data-kind="outside">공적 마일리지로 절약한 운임(원)<input name="mileageSaved" type="number" min="0" step="100" placeholder="0"></label>
+          <label data-kind="local">출장 시간(시간)<input name="hours" type="number" min="0" step="0.5"></label>
+          <label data-kind="edu">교육 숙소<select name="eduStay"><option value="commute">비합숙</option><option value="dorm">합숙·기숙사</option></select></label>
+          <label data-kind="edu">교육기관 청구 식비(원)<input name="eduMeal" type="number" min="0"></label>
+          <label data-kind="edu">교육기관 청구 숙박비(원)<input name="eduLodging" type="number" min="0"></label>
+          <div class="checks-row">
+            <label class="check" data-kind="local day"><input type="checkbox" name="officialCar"> 공단 소유 교통수단 이용</label>
+            <span data-kind="outside edu"><label class="check"><input type="checkbox" name="lateOk"> 복귀 지연 인정 (업무 형편·결항 등)</label><input name="lateWhy" placeholder="사유" aria-label="복귀 지연 사유"></span>
+            <span data-kind="outside edu"><label class="check"><input type="checkbox" name="overOk"> 숙박비 상한 초과 사유 있음 (30%까지)</label><input name="overWhy" placeholder="사유" aria-label="숙박비 초과 사유"></span>
+            <label class="check" id="v-car-ok" hidden><input type="checkbox" name="privateCarOk"> 자가용 부득이한 사유 (연료비·통행료로 계산)</label>
+          </div>
+        </form>
+      </section>
+
+      <section class="card">
+        <h2><span class="step">2</span>교통 구간 <small>정상경로와 다른 구간은 업무상 경유인지 개인사유(순로이탈)인지 골라 주세요</small></h2>
+        <div id="v-legs" class="table-scroll"></div>
+      </section>
+
+      <section class="card" id="v-report">
+        <div class="result-head"><h2><span class="step">3</span>검증 결과</h2><div class="actions no-print"><button type="button" id="v-ai" hidden>AI 검토 의견</button><button type="button" id="v-print">검증 결과 인쇄</button></div></div>
+        <p id="v-print-head" class="print-only"></p>
+        <div id="v-summary"></div>
+        <div id="v-missing"></div>
+        <div id="v-findings"></div>
+        <h3>항목별 지급 가능액</h3>
+        <div id="v-items" class="table-scroll"></div>
+        <div id="v-opinion"></div>
+      </section>
+    </div>
+
+    <section class="card no-print">
+      <h2><span class="step">?</span>규정에 묻기 <small>여비규정에서 먼저 찾고, 없으면 100문100답을 참고합니다</small></h2>
+      <form id="v-ask" class="ask" autocomplete="off"><input name="q" placeholder="예: 친척 집에서 숙박하면 숙박비를 받을 수 있나요?" aria-label="질문"><button class="primary" type="submit">찾기</button></form>
+      <p id="v-ask-mode" class="hint small"></p>
+      <div id="v-samples" class="chips"></div>
+      <div id="v-answer" aria-live="polite"></div>
+    </section>
+  </main>
 </div>
 
+<dialog id="ref-dlg" class="ref-dlg"><button type="button" class="close" aria-label="닫기">×</button><div class="body"></div></dialog>
 <div id="viewer" class="viewer" hidden><button type="button" class="close" aria-label="닫기">×</button><div class="body"></div></div>
 
 <script src="lib/jszip.min.js"></script>
@@ -115,6 +208,11 @@
 <script src="js/ocr-paddle.js"></script>
 <script src="js/ingest.js"></script>
 <script src="js/evidence.js"></script>
+<script src="js/rag.js"></script>
+<script src="js/fares.js"></script>
+<script src="js/verify.js"></script>
+<script src="js/refdocs.js"></script>
 <script src="js/app.js"></script>
+<script src="js/verify-app.js"></script>
 </body>
 </html>

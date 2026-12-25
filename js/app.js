@@ -38,7 +38,7 @@
   const LLM_KEY = HOST ? 'btd.llm.host' : 'btd.llm';
   const llmForm = $('#llm');
   const savedLlm = (() => { try { return JSON.parse(localStorage.getItem(LLM_KEY) || 'null'); } catch (e) { return null; } })();
-  const hostSettings = enabled => LLM.settingsOf({ enabled, provider: 'host', baseUrl: HOST.baseUrl, model: HOST.model, vision: 'off', maxTextChars: HOST.maxTextChars || LLM.DEFAULTS.maxTextChars });
+  const hostSettings = enabled => LLM.settingsOf({ enabled, provider: 'host', baseUrl: HOST.baseUrl, model: HOST.model, vision: 'off', maxTextChars: HOST.maxTextChars || LLM.DEFAULTS.maxTextChars, maxContextChars: HOST.maxContextChars || 0 });
   let llmS = HOST ? hostSettings(!(savedLlm && savedLlm.enabled === false)) : LLM.settingsOf(savedLlm);
   // 내장 AI: start.bat이 llm 폴더의 llama.cpp를 함께 띄우면 llm/runtime.json에 상태(loading·ready·failed)를 기록함
   const builtin = { rt: null, status: '', tries: 0, timer: 0 };
@@ -61,6 +61,7 @@
       : llmOn() ? `사용 중 · ${LLM.PROVIDERS[llmS.provider].label.split(' ')[0]} · ${llmS.model}` : llmS.enabled ? '모델을 고르세요' : '사용 안 함';
     b.classList.toggle('on', llmOn());
     $('#btn-ai').hidden = !llmOn();
+    document.dispatchEvent(new CustomEvent('btd:update'));
   }
   function readLlmForm() {
     const f = llmForm.elements;
@@ -542,11 +543,20 @@
   function runAnalyze() {
     const finished = state.docs.filter(d => d.status === 'done' || d.status === 'error');
     $('#result').hidden = !finished.length;
-    if (!finished.length) return;
+    if (!finished.length) { state.result = null; announce(); return; }
     state.result = analyze(trip(), finished, llmOn() ? ai.plan : null);
     $('#car-opts').hidden = !state.result.car;
     renderResult(state.result);
+    announce();
   }
+  // [증빙서류 검증] 메뉴(js/verify-app.js)에 취합 결과와 AI 연결 상태를 알림
+  function announce() { document.dispatchEvent(new CustomEvent('btd:update')); }
+  window.BTD = {
+    get result() { return state.result; },
+    get pending() { return state.docs.filter(d => d.status === 'queued' || d.status === 'reading').length; },
+    llm: () => (llmOn() ? llmS : null),
+    openDoc(id) { const d = docById(id); if (d) openViewer(d); },
+  };
 
   const mileageInfo = m => [m.f.date ? `적립일 ${m.f.date.replace(/-/g, '.')}` : '적립일 미상', m.f.points || ''].filter(Boolean).join(' · ');
   function docLink(d) { return d ? `<a href="#" data-goto="${d.id}" title="${esc(d.name)}">${esc(d.name)}</a>` : ''; }
@@ -699,6 +709,7 @@
   if (HOST) {
     document.documentElement.classList.add('hosted');
     $('#privacy').textContent = '영수증·확인서·지도 캡처·공문을 한꺼번에 올리면 자동으로 분류하고, 빠진 서류와 불일치 항목을 알려줍니다. 파일은 이 브라우저 안에서 읽습니다. AI를 켜 두면 서류에서 읽은 글자와 파일 이름, 특이사항을 홈페이지의 AI 모델로 보냅니다.';
+    $('.sub[data-for="verify"]').textContent += ' 질문을 하거나 AI 검토 의견을 누르면 관련 조문과 출장 정보도 AI 모델로 보냅니다.';
     $('#llm-desc').textContent = `서류에서 읽은 글자를 ${HOST.name || '홈페이지'}의 모델(${HOST.model})이 다시 판독하고 여정과 점검 결과를 정리합니다. 이미지는 보내지 않습니다. 끄거나 연결되지 않으면 규칙으로만 정리합니다.`;
     $('#llm-box h2 .step').nextSibling.textContent = 'AI 판독 ';
     // 메뉴를 옮기거나 창을 닫으면 올린 서류가 사라지므로 먼저 묻는다
@@ -717,5 +728,6 @@
     $('#docs-sec').hidden = true; $('#result').hidden = true; $('#dup-note').hidden = true;
     updateProgress();
     ocrStatus();
+    announce();
   });
 })();

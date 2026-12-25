@@ -24,5 +24,9 @@ llm/options.txt
 llm/session.key
 llm/no-ai.txt
 
+# 기준자료 묶음(여비규정 원문 등) — 공개 저장소에 올리지 않음
+rules/*
+!rules/README.txt
+
 # make-bundle.bat이 만드는 배포용 완성본
 dist/

@@ -30,6 +30,7 @@
     think: false,         // 생각(thinking) 모드: 느리지만 판단이 더 정확할 수 있음 (지원 모델만)
     maxImageSide: 1280,   // 이미지 긴 변 (토큰·속도 절약)
     maxTextChars: 3500,   // 서류 1건당 보낼 OCR 텍스트 길이
+    maxContextChars: 0,   // 규정 조문 등 근거로 보낼 글자 수 합계 (0: 제한 없음). 컨텍스트가 짧은 모델용
   };
   const settingsOf = s => Object.assign({}, DEFAULTS, s || {});
   const baseOf = s => String(s.baseUrl || PROVIDERS[s.provider].baseUrl).replace(/\/+$/, '');
@@ -446,7 +447,31 @@ ${text.slice(0, n) || '(없음)'}
     return { legs: legsU, lodgings, issues, period, model: s.model, at: Date.now() };
   }
 
-  const api = { PROVIDERS, DEFAULTS, settingsOf, baseOf, listModels, modelInfo, useVision, testConnection, chatJSON, extractDoc, mergeDoc, planTrip, parseJSON };
+  // 근거 글을 한도(maxContextChars)에 맞춰 묻고, 그래도 길면 절반으로 줄여 다시 묻는다. used: 근거 말고 함께 보내는 글자 수
+  //  send(n): 근거를 n자까지 넣어 chatJSON을 부르는 함수
+  async function askWithin(s, used, send) {
+    const max = settingsOf(s).maxContextChars;
+    if (!max) return send(Infinity);
+    let n = Math.max(400, max - used);
+    for (;;) {
+      try { return await send(n); } catch (e) {
+        if (!e.tooLong || n < 300) throw e;
+        n = Math.round(n / 2);
+      }
+    }
+  }
+  // 앞(관련 높은 것)부터 total자까지만 담는다. render(chunk) → 문자열
+  function pack(list, total, render) {
+    const out = []; let left = total;
+    for (const c of list) {
+      const t = render(c);
+      if (left < Math.min(t.length, 150)) break;
+      out.push({ item: c, text: t.slice(0, left) }); left -= t.length;
+    }
+    return out;
+  }
+
+  const api = { askWithin, pack, PROVIDERS, DEFAULTS, settingsOf, baseOf, listModels, modelInfo, useVision, testConnection, chatJSON, extractDoc, mergeDoc, planTrip, parseJSON };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else global.LLM = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -38,6 +38,8 @@ foreach ($f in @('index.html', 'README.md', 'start.bat', 'get-llm.bat', 'get-ocr
 foreach ($d in @('css', 'js', 'lib', 'tools', 'llm\bin', 'llm\models')) {
   Get-ChildItem (Join-Path $root $d) -Recurse -File | Where-Object { $_.Extension -ne '.part' } | ForEach-Object { $files.Add($_.FullName.Substring($root.Length + 1)) }
 }
+# [증빙서류 검증] 기준자료(여비규정·100문100답·운임표)를 rules 폴더에 넣어 두었으면 함께 담음
+foreach ($f in @('rules\rules-data.json', 'rules\README.txt')) { if (Test-Path (Join-Path $root $f)) { $files.Add($f) } }
 Get-ChildItem (Join-Path $root 'llm') -Filter '*.ps1' -File | ForEach-Object { $files.Add('llm\' + $_.Name) }
 
 # 3) 압축 (모델·이미 압축된 파일은 저장만, 나머지는 압축). 4GB가 넘는 파일도 담을 수 있는 ZIP64 형식
