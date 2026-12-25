@@ -14,6 +14,8 @@
     builtin: { label: '내장 AI (llama.cpp · 설치 불필요)', baseUrl: 'http://localhost:8081/v1' },
     ollama: { label: 'Ollama', baseUrl: 'http://localhost:11434' },
     openai: { label: 'vLLM · OpenAI 호환 (LM Studio, llama.cpp server 등)', baseUrl: 'http://localhost:8000/v1' },
+    // 홈페이지 안에 넣어 쓸 때: 홈페이지 서버가 모델에 대신 물어봄 (js/host.js)
+    host: { label: '홈페이지 AI', baseUrl: '' },
   };
   const DEFAULTS = {
     enabled: false,
@@ -28,11 +30,14 @@
     think: false,         // 생각(thinking) 모드: 느리지만 판단이 더 정확할 수 있음 (지원 모델만)
     maxImageSide: 1280,   // 이미지 긴 변 (토큰·속도 절약)
     maxTextChars: 3500,   // 서류 1건당 보낼 OCR 텍스트 길이
+    maxContextChars: 0,   // 규정 조문 등 근거로 보낼 글자 수 합계 (0: 제한 없음). 컨텍스트가 짧은 모델용
   };
   const settingsOf = s => Object.assign({}, DEFAULTS, s || {});
   const baseOf = s => String(s.baseUrl || PROVIDERS[s.provider].baseUrl).replace(/\/+$/, '');
 
   // ───────────────────────── HTTP ─────────────────────────
+  // 입력이나 답변이 모델의 토큰 한도를 넘음 → 서류 판독은 글자를 줄여 다시 묻는다
+  const tooLong = () => Object.assign(new Error('서류 내용이 모델이 한 번에 읽을 수 있는 길이보다 깁니다'), { tooLong: true });
   async function http(s, path, body, method) {
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), (s.timeoutSec || 300) * 1000);
@@ -46,7 +51,12 @@
       throw new Error(`서버에 연결할 수 없습니다 (${baseOf(s)}). 서버 실행 여부와 주소, CORS 허용 설정을 확인하세요`);
     } finally { clearTimeout(t); }
     const txt = await res.text();
-    if (!res.ok) throw new Error(`HTTP ${res.status}: ${txt.slice(0, 300)}`);
+    if (!res.ok) {
+      if (res.status === 413) throw tooLong();
+      let detail = '';
+      try { detail = JSON.parse(txt).detail; } catch (e) { /* JSON이 아닌 오류 */ }
+      throw new Error(`HTTP ${res.status}: ${typeof detail === 'string' && detail ? detail : txt.slice(0, 300)}`);
+    }
     try { return JSON.parse(txt); } catch (e) { throw new Error('서버 응답이 JSON이 아닙니다: ' + txt.slice(0, 200)); }
   }
 
@@ -164,6 +174,7 @@
       }
     }
     const msg = r.choices && r.choices[0] && r.choices[0].message;
+    if (r.choices && r.choices[0] && r.choices[0].finish_reason === 'length') throw tooLong();
     return parseJSON(msg && msg.content);
   }
 
@@ -264,12 +275,17 @@ ${text.slice(0, n) || '(없음)'}
   async function extractDoc(s, doc, images) {
     s = settingsOf(s);
     const vision = images && images.length && await useVision(s);
-    const r = await chatJSON(s, {
+    const ask = maxChars => chatJSON(s, {
       system: DOC_SYSTEM,
-      user: docUserPrompt(doc, vision ? null : guessOf(doc.f), s.maxTextChars),
+      user: docUserPrompt(doc, vision ? null : guessOf(doc.f), maxChars),
       images: vision ? images : [],
       schema: DOC_SCHEMA,
     });
+    let r;
+    try { r = await ask(s.maxTextChars); } catch (e) {
+      if (!e.tooLong) throw e;
+      r = await ask(Math.round(s.maxTextChars / 2));
+    }
     const type = DOC_TYPES.includes(r.docType) ? r.docType : '';
     const isTr = /^transport_/.test(type), isLod = /^lodging_/.test(type);
     const f = {
@@ -431,7 +447,31 @@ ${text.slice(0, n) || '(없음)'}
     return { legs: legsU, lodgings, issues, period, model: s.model, at: Date.now() };
   }
 
-  const api = { PROVIDERS, DEFAULTS, settingsOf, baseOf, listModels, modelInfo, useVision, testConnection, chatJSON, extractDoc, mergeDoc, planTrip, parseJSON };
+  // 근거 글을 한도(maxContextChars)에 맞춰 묻고, 그래도 길면 절반으로 줄여 다시 묻는다. used: 근거 말고 함께 보내는 글자 수
+  //  send(n): 근거를 n자까지 넣어 chatJSON을 부르는 함수
+  async function askWithin(s, used, send) {
+    const max = settingsOf(s).maxContextChars;
+    if (!max) return send(Infinity);
+    let n = Math.max(400, max - used);
+    for (;;) {
+      try { return await send(n); } catch (e) {
+        if (!e.tooLong || n < 300) throw e;
+        n = Math.round(n / 2);
+      }
+    }
+  }
+  // 앞(관련 높은 것)부터 total자까지만 담는다. render(chunk) → 문자열
+  function pack(list, total, render) {
+    const out = []; let left = total;
+    for (const c of list) {
+      const t = render(c);
+      if (left < Math.min(t.length, 150)) break;
+      out.push({ item: c, text: t.slice(0, left) }); left -= t.length;
+    }
+    return out;
+  }
+
+  const api = { askWithin, pack, PROVIDERS, DEFAULTS, settingsOf, baseOf, listModels, modelInfo, useVision, testConnection, chatJSON, extractDoc, mergeDoc, planTrip, parseJSON };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else global.LLM = api;
 })(typeof window !== 'undefined' ? window : globalThis);

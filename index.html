@@ -15,7 +15,7 @@
         <h1>출장비 증빙서류</h1>
         <nav class="menu" aria-label="메뉴"><a href="#collect" data-view="collect">증빙서류 취합</a><a href="#verify" data-view="verify">증빙서류 검증</a></nav>
       </div>
-      <p class="sub" data-for="collect">영수증·확인서·지도 캡처·공문을 한꺼번에 올리면 자동으로 분류하고, 빠진 서류와 불일치 항목을 알려줍니다. 파일은 이 PC의 브라우저 안에서만 처리되며 서버로 전송되지 않습니다.</p>
+      <p class="sub" id="privacy" data-for="collect">영수증·확인서·지도 캡처·공문을 한꺼번에 올리면 자동으로 분류하고, 빠진 서류와 불일치 항목을 알려줍니다. 파일은 이 PC의 브라우저 안에서만 처리되며 서버로 전송되지 않습니다.</p>
       <p class="sub" data-for="verify" hidden>취합한 증빙서류를 기관 여비규정에 따라 검증합니다. 규정에서 확인되지 않는 내용은 공무원여비 100문100답을 참고합니다.</p>
     </div>
   </header>
@@ -37,10 +37,10 @@
     </section>
 
     <!-- AI 연결 (로컬 LLM) -->
-    <section class="card">
+    <section class="card" id="llm-card">
       <details id="llm-box" class="llm-box">
         <summary><h2><span class="step ai">AI</span>로컬 LLM 연결 <small id="llm-badge">사용 안 함</small></h2></summary>
-        <p class="hint">연결하면 서류마다 AI가 이미지와 글자를 직접 읽어 종류·실제 출발일·구간·편명·금액을 판독하고, 출발/경유/도착 구분과 점검 결과를 AI가 먼저 정리합니다. 빈 곳은 기존 규칙으로 채웁니다. 서류는 이 PC(또는 지정한 사내 서버)의 LLM으로만 보내집니다.</p>
+        <p class="hint" id="llm-desc">연결하면 서류마다 AI가 이미지와 글자를 직접 읽어 종류·실제 출발일·구간·편명·금액을 판독하고, 출발/경유/도착 구분과 점검 결과를 AI가 먼저 정리합니다. 빈 곳은 기존 규칙으로 채웁니다. 서류는 이 PC(또는 지정한 사내 서버)의 LLM으로만 보내집니다.</p>
         <p class="hint small"><b>내장 AI</b>: 폴더의 <code>get-llm.bat</code>을 한 번 실행해 두면(모델 내려받기) <code>start.bat</code>이 AI를 함께 켜고 이 페이지가 자동으로 연결합니다. Ollama 등을 따로 설치할 필요가 없습니다.</p>
         <form id="llm" class="llm-form" autocomplete="off">
           <label class="chk wide"><input type="checkbox" name="enabled"> 로컬 LLM 사용</label>
@@ -175,6 +175,7 @@
 <script src="lib/jszip.min.js"></script>
 <script src="lib/pdfjs/pdf.min.js"></script>
 <script src="lib/tesseract/tesseract.min.js"></script>
+<script src="js/host.js"></script>
 <script src="js/extract.js"></script>
 <script src="js/analyze.js"></script>
 <script src="js/llm.js"></script>

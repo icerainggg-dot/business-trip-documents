@@ -121,7 +121,7 @@
   function refresh() {
     if ($('#view-verify').hidden) return;
     const llm = BTD.llm();
-    $('#v-ask-mode').textContent = llm ? `AI(${llm.model})가 찾은 조문만 근거로 답합니다. 답과 함께 표시되는 원문을 꼭 확인하세요.` : 'AI가 연결되어 있지 않아 관련 조문 원문을 찾아 보여줍니다. AI는 [증빙서류 취합]의 로컬 LLM 연결에서 켤 수 있습니다.';
+    $('#v-ask-mode').textContent = llm ? `AI(${llm.model})가 찾은 조문만 근거로 답합니다. 답과 함께 표시되는 원문을 꼭 확인하세요.` : 'AI가 연결되어 있지 않아 관련 조문 원문을 찾아 보여줍니다. AI는 [증빙서류 취합]의 ' + (window.BTD_HOST ? 'AI 판독' : '로컬 LLM 연결') + '에서 켤 수 있습니다.';
     S.data = Verify.fromResult(BTD.result);
     $('#v-main').hidden = !S.data; $('#v-empty').hidden = !!S.data;
     renderSamples();
@@ -184,15 +184,21 @@
       const chunks = [...ids].map(i => S.index.byId.get(i)).filter(Boolean).slice(0, 9);
       if (why) Rag.search(S.index, why, { src: ['reg', 'std', 'qa'], k: 3 }).forEach(h => { if (!chunks.includes(h.chunk)) chunks.push(h.chunk); });
       const facts = { 출장: { 종류: Verify.KINDS[S.trip.kind], 근무지: S.trip.work, 출장지: S.trip.dest, 행사: `${S.trip.startDate} ${S.trip.startTime} ~ ${S.trip.endDate} ${S.trip.endTime}`, 실제출발: r.firstDay, 실제복귀: r.lastDay }, 구간: r.legs.map(l => ({ 시기: PHASE[l.phase], 일시: `${l.date} ${l.time}`, 구간: l.name, 금액: l.fare, 구분: (CLS.find(c => c[0] === l.cls) || [0, '미선택'])[1], 사유: l.why })), 지급항목: r.items.map(i => ({ 항목: i.label, 영수증: i.actual, 지급가능: i.pay, 계산: i.formula, 판정: ST[i.status][1] })), 규칙검증의견: r.findings.map(f => f.msg) };
-      const user = `근거 문서:\n${chunks.map(c => `[${c.id}] ${Rag.SRC[c.src].label} ${c.ref}\n${c.text.slice(0, 600)}`).join('\n\n')}\n\n검증 자료:\n${JSON.stringify(facts)}`;
-      const a = await LLM.chatJSON(llm, { schema: OPINION_SCHEMA, user, system: `너는 기관의 여비 정산을 검토하는 담당자다. 규칙으로 계산한 검증 자료와 근거 문서를 보고 검토 의견을 JSON으로 쓴다.
+      const factsText = JSON.stringify(facts);
+      let user = '', sent = chunks;
+      const a = await LLM.askWithin(llm, factsText.length, n => {
+        const p = LLM.pack(chunks, n, c => `[${c.id}] ${Rag.SRC[c.src].label} ${c.ref}\n${c.text.slice(0, 600)}`);
+        sent = p.map(x => x.item);
+        user = `근거 문서:\n${p.map(x => x.text).join('\n\n')}\n\n검증 자료:\n${factsText}`;
+        return LLM.chatJSON(llm, { schema: OPINION_SCHEMA, user, system: `너는 기관의 여비 정산을 검토하는 담당자다. 규칙으로 계산한 검증 자료와 근거 문서를 보고 검토 의견을 JSON으로 쓴다.
 - 금액은 이미 규칙으로 확정된 값이다. 새로 계산하거나 바꾸지 말고, 자료에 있는 숫자만 쓴다.
 - summary: 이 출장의 처리 방향 2~3문장. points: 담당자가 더 확인하거나 출장자에게 요청할 점을 중요한 순서로 최대 5개. 이미 문제없는 항목은 쓰지 않는다.
 - 경유·지연·초과 사유가 적혀 있으면 업무상 사유로 볼 수 있는지 근거에 비추어 의견을 낸다. 근거가 부족하면 확인이 필요하다고 쓴다.
 - 여비규정이 100문100답보다 우선한다. points의 cites에는 실제로 근거가 된 대괄호 안 id만 넣고, 없으면 빈 배열로 둔다.` });
+      });
       if (S.sig !== sig) { out.innerHTML = '<p class="ai-line err">검토하는 동안 입력이 바뀌었습니다. 다시 눌러 주세요.</p>'; return; }
       const pts = (Array.isArray(a.points) ? a.points : []).filter(p => p && p.msg).slice(0, 5), txt = [a.summary, ...pts.map(p => p.msg)].join('\n'), odd = strangeAmounts(txt, user + r.items.map(i => won(i.pay)).join() + won(r.totals.all) + won(r.totals.cut) + r.legs.map(l => won(l.fare || 0)).join());
-      out.innerHTML = `<h3>AI 검토 의견 <small class="hint">참고용이며 지급액은 위 계산이 기준입니다</small></h3><div class="answer"><p>${esc(a.summary)}</p>${odd.length ? `<p class="hint" style="color:var(--err)">검증 자료에 없는 금액(${odd.map(won).join(', ')})이 의견에 있습니다. 무시하세요.</p>` : ''}<ul>${pts.map(p => `<li>${esc(p.msg)} ${cites((p.cites || []).map(i => chunks.find(c => c.id === String(i).replace(/[\[\]]/g, '').trim())).filter(Boolean).map(c => ({ src: c.src, id: c.id, label: `${Rag.SRC[c.src].label} ${c.ref}` })))}</li>`).join('')}</ul></div>`;
+      out.innerHTML = `<h3>AI 검토 의견 <small class="hint">참고용이며 지급액은 위 계산이 기준입니다</small></h3><div class="answer"><p>${esc(a.summary)}</p>${odd.length ? `<p class="hint" style="color:var(--err)">검증 자료에 없는 금액(${odd.map(won).join(', ')})이 의견에 있습니다. 무시하세요.</p>` : ''}<ul>${pts.map(p => `<li>${esc(p.msg)} ${cites((p.cites || []).map(i => sent.find(c => c.id === String(i).replace(/[\[\]]/g, '').trim())).filter(Boolean).map(c => ({ src: c.src, id: c.id, label: `${Rag.SRC[c.src].label} ${c.ref}` })))}</li>`).join('')}</ul></div>`;
       S.opinion = { sig };
     } catch (err) { console.error(err); out.innerHTML = `<p class="ai-line err">AI 검토에 실패했습니다: ${esc(err.message || err)}</p>`; } finally { btn.disabled = false; }
   });

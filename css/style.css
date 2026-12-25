@@ -256,3 +256,9 @@ details pre { max-height: 200px; overflow: auto; font-size: 11.5px; background: 
   .tbl tr, .issues li { break-inside: avoid; }
   * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
+
+/* 홈페이지 안에 넣었을 때 (js/host.js): 홈페이지와 같은 색, AI 연결 설정은 켜고 끄기만 */
+.hosted { --bg: #eef2f1; --card: #fbfdfc; --ink: #14282b; --muted: #526568; --line: #c6d2d0; --brand: #0b6470; --brand-soft: #dcecee; }
+.hosted .top { background: none; border: 0; padding: 28px 0 0; }
+.hosted .llm-form > label:not(:first-child), .hosted #llm-box > .small { display: none; }
+.hosted .menu { background: #e1e9e7; }

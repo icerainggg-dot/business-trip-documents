@@ -200,9 +200,14 @@
     if (llm && settings) {
       const stage = async (list, second) => {
         if (!list.length) return null;
-        const r = await llm.chatJSON(settings, { system: answerSystem(second), user: `근거 문서:\n${list.map(h => show(h.chunk)).join('\n\n')}\n\n질문: ${question}`, schema: ANSWER_SCHEMA });
+        let sent = list;
+        const r = await llm.askWithin(settings, question.length, n => {
+          const p = llm.pack(list, n, h => show(h.chunk));
+          sent = p.map(x => x.item);
+          return llm.chatJSON(settings, { system: answerSystem(second), user: `근거 문서:\n${p.map(x => x.text).join('\n\n')}\n\n질문: ${question}`, schema: ANSWER_SCHEMA });
+        });
         // 근거로 댄 id가 실제로 준 조각일 때만 인정 (지어낸 조문 차단)
-        const cites = [...new Set((Array.isArray(r.cites) ? r.cites : []).map(x => String(x).replace(/[\[\]]/g, '').trim()))].map(id => (list.find(h => h.chunk.id === id) || {}).chunk).filter(Boolean);
+        const cites = [...new Set((Array.isArray(r.cites) ? r.cites : []).map(x => String(x).replace(/[\[\]]/g, '').trim()))].map(id => (sent.find(h => h.chunk.id === id) || {}).chunk).filter(Boolean);
         return r.found && String(r.answer || '').trim() && cites.length ? { answer: String(r.answer).trim(), cites } : null;
       };
       const a = await stage(reg, false);
