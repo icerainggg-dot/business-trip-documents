@@ -14,19 +14,6 @@ __pycache__/
 Thumbs.db
 desktop.ini
 
-# 내장 AI(get-llm.bat이 내려받는 llama.cpp 실행 파일·모델, 실행 상태·로그)
-llm/bin/
-llm/models/
-llm/download/
-llm/runtime.json
-llm/server.log*
-llm/options.txt
-llm/session.key
-llm/no-ai.txt
-
-# 기준자료 묶음(여비규정 원문 등) — 공개 저장소에 올리지 않음
-rules/*
-!rules/README.txt
-
-# make-bundle.bat이 만드는 배포용 완성본
-dist/
+# 기준자료 배포 파일(여비규정 원문 등) — 공개 저장소에 올리지 않음
+data/*
+!data/README.txt

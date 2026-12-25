@@ -4,7 +4,7 @@
  *  - 글자 읽기: korean_PP-OCRv5_mobile_rec (한국어·영문·숫자, CTC)
  *  - 결과는 Tesseract와 같은 모양 { text, words:[{ text, bbox:{x0,y0,x1,y1} }] } 으로 돌려준다
  *    → 이후 분류·추출(Extract)과 출발/도착 배치 판정(routeFromLayout)을 그대로 쓴다
- * 모델 파일은 lib/paddleocr/ 에 둔다. 한국어 인식 모델은 용량 때문에 get-ocr-model.bat 으로 한 번 내려받는다.
+ * 모델 파일은 lib/paddleocr/ 에 둔다. 한국어 인식 모델은 용량 때문에 tools/get_ocr_model.py 로 한 번 내려받는다.
  */
 (function (global) {
   'use strict';
