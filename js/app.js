@@ -58,6 +58,7 @@
       : llmOn() ? `사용 중 · ${LLM.PROVIDERS[llmS.provider].label.split(' ')[0]} · ${llmS.model}` : llmS.enabled ? '모델을 고르세요' : '사용 안 함';
     b.classList.toggle('on', llmOn());
     $('#btn-ai').hidden = !llmOn();
+    document.dispatchEvent(new CustomEvent('btd:update'));
   }
   function readLlmForm() {
     const f = llmForm.elements;
@@ -533,11 +534,20 @@
   function runAnalyze() {
     const finished = state.docs.filter(d => d.status === 'done' || d.status === 'error');
     $('#result').hidden = !finished.length;
-    if (!finished.length) return;
+    if (!finished.length) { state.result = null; announce(); return; }
     state.result = analyze(trip(), finished, llmOn() ? ai.plan : null);
     $('#car-opts').hidden = !state.result.car;
     renderResult(state.result);
+    announce();
   }
+  // [증빙서류 검증] 메뉴(js/verify-app.js)에 취합 결과와 AI 연결 상태를 알림
+  function announce() { document.dispatchEvent(new CustomEvent('btd:update')); }
+  window.BTD = {
+    get result() { return state.result; },
+    get pending() { return state.docs.filter(d => d.status === 'queued' || d.status === 'reading').length; },
+    llm: () => (llmOn() ? llmS : null),
+    openDoc(id) { const d = docById(id); if (d) openViewer(d); },
+  };
 
   const mileageInfo = m => [m.f.date ? `적립일 ${m.f.date.replace(/-/g, '.')}` : '적립일 미상', m.f.points || ''].filter(Boolean).join(' · ');
   function docLink(d) { return d ? `<a href="#" data-goto="${d.id}" title="${esc(d.name)}">${esc(d.name)}</a>` : ''; }
@@ -700,5 +710,6 @@
     $('#docs-sec').hidden = true; $('#result').hidden = true; $('#dup-note').hidden = true;
     updateProgress();
     ocrStatus();
+    announce();
   });
 })();
