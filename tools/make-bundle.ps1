@@ -10,7 +10,8 @@ param(
   [string]$Quant = '4bit',
   [string]$Repo = 'ggml-org/gemma-4-E4B-it-GGUF',
   [string]$HfBase = 'https://huggingface.co',
-  [string]$LlamaZip = ''
+  [string]$LlamaZip = '',
+  [switch]$WithAdmin   # 관리자 페이지(admin.html)도 담기. 기본은 제외 → 일반 PC에서는 기준자료를 고칠 수 없음
 )
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')).TrimEnd('\')
@@ -36,8 +37,11 @@ foreach ($f in @('index.html', 'README.md', 'start.bat', 'get-llm.bat', 'get-ocr
   if (Test-Path (Join-Path $root $f)) { $files.Add($f) }
 }
 foreach ($d in @('css', 'js', 'lib', 'tools', 'llm\bin', 'llm\models')) {
-  Get-ChildItem (Join-Path $root $d) -Recurse -File | Where-Object { $_.Extension -ne '.part' } | ForEach-Object { $files.Add($_.FullName.Substring($root.Length + 1)) }
+  Get-ChildItem (Join-Path $root $d) -Recurse -File | Where-Object { $_.Extension -ne '.part' -and $_.Name -ne 'admin-app.js' } | ForEach-Object { $files.Add($_.FullName.Substring($root.Length + 1)) }
 }
+# 관리자 페이지는 -WithAdmin 을 줄 때만
+if ($WithAdmin) { foreach ($f in @('admin.html', 'js\admin-app.js')) { $files.Add($f) } }
+if (-not (Test-Path (Join-Path $root 'rules\rules-data.json'))) { Write-Host '[주의] rules\rules-data.json 이 없습니다. 관리자 페이지에서 배포 파일을 만들어 rules 폴더에 넣어야 받는 PC에서 검증 기준자료를 쓸 수 있습니다.' -ForegroundColor Yellow }
 # [증빙서류 검증] 기준자료(여비규정·100문100답·운임표)를 rules 폴더에 넣어 두었으면 함께 담음
 foreach ($f in @('rules\rules-data.json', 'rules\README.txt')) { if (Test-Path (Join-Path $root $f)) { $files.Add($f) } }
 Get-ChildItem (Join-Path $root 'llm') -Filter '*.ps1' -File | ForEach-Object { $files.Add('llm\' + $_.Name) }

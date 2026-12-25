@@ -193,14 +193,19 @@ details pre { max-height: 200px; overflow: auto; font-size: 11.5px; background: 
 /* 증빙서류 검증 */
 .btn { display: inline-block; padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; background: #fff; cursor: pointer; }
 .btn:hover { border-color: var(--brand); }
-.row-acts { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; font-size: 14px; } .row-acts.end { margin-top: 16px; }
+.row-acts { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; font-size: 14px; }
 .ref-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .ref-slot { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; font-size: 13.5px; }
 .ref-slot span { color: var(--err); } .ref-slot span.ok { color: var(--ok); }
 .ref-slot input { font-size: 12.5px; }
-#v-ref-msg.err { color: var(--err); } #v-ref-msg.ok { color: var(--ok); }
-#v-ref-badge.warn { color: var(--warn); font-weight: 600; }
-.rates { margin-top: 16px; } .rates > summary { font-size: 13.5px; margin-bottom: 10px; }
+.ref-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 2px 14px; font-size: 13px; color: var(--muted); }
+.ref-line a { margin-left: auto; }
+/* 관리자 페이지 */
+.admin-msg { margin: 0 0 14px; padding: 10px 14px; border-radius: 8px; background: var(--info-soft); color: var(--info); font-size: 14px; position: sticky; top: 8px; z-index: 5; }
+.admin-msg.ok { background: var(--ok-soft); color: var(--ok); } .admin-msg.err { background: var(--err-soft); color: var(--err); }
+#a-find select { width: 150px; flex-shrink: 0; }
+.chunks { max-height: 460px; overflow: auto; margin-top: 8px; }
+.chunk { border-bottom: 1px solid var(--line); padding: 7px 2px; } .chunk summary { font-size: 13.5px; color: var(--ink); } .chunk pre { max-height: none; font: inherit; font-size: 13px; word-break: normal; }
 .grid-form .row { display: flex; gap: 6px; } .grid-form .row input[type=time] { flex: 0 0 112px; }
 #v-trip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 #v-trip label:has(.row) { grid-column: span 2; }

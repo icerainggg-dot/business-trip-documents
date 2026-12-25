@@ -107,33 +107,7 @@
   </main>
 
   <main class="wrap" id="view-verify" hidden>
-    <!-- 기준자료 -->
-    <section class="card">
-      <details id="v-ref" class="llm-box">
-        <summary><h2><span class="step">0</span>기준자료 <small id="v-ref-badge"></small></h2></summary>
-        <p class="hint">여비규정(1순위)과 공무원여비 100문100답(2순위)은 조문·문답 단위로 나눠 검색에 씁니다. 등록한 파일과 운임표는 이 PC의 브라우저에만 보관됩니다.</p>
-        <div class="ref-grid">
-          <label class="ref-slot"><b>① 기관 여비규정</b><span id="v-reg-state">등록되지 않음</span><input type="file" data-doc="reg" accept=".hwpx,.pdf"></label>
-          <label class="ref-slot"><b>② 공무원여비 100문100답</b><span id="v-qa-state">등록되지 않음</span><input type="file" data-doc="qa" accept=".pdf,.hwpx"></label>
-        </div>
-        <p id="v-ref-msg" class="hint" aria-live="polite"></p>
-
-        <h3>③ 월별 운임표 <small class="hint">항공사별 항공운임표(탑승월 기준)와 KTX 운임표</small></h3>
-        <div class="row-acts">
-          <label class="btn"><input type="file" id="v-fare-file" multiple accept=".pdf,image/*" hidden>운임표 PDF 올리기</label>
-          <button type="button" id="v-fare-paste">표 붙여넣기·직접 입력</button>
-        </div>
-        <div id="v-fare-drafts"></div>
-        <div id="v-fare-list"></div>
-
-        <details class="rates"><summary>지급 기준 금액 (별표 1 등) 보기·바꾸기</summary><form id="v-rates" class="grid-form" autocomplete="off"></form></details>
-        <div class="row-acts end">
-          <button type="button" id="v-export" title="규정·100문100답·운임표·지급 기준을 파일 하나로 저장">기준자료 내보내기</button>
-          <label class="btn"><input type="file" id="v-import" accept=".json" hidden>기준자료 가져오기</label>
-        </div>
-        <p class="hint small">내보낸 <code>rules-data.json</code>을 폴더의 <code>rules</code> 안에 넣어 나눠 주면, 받는 PC에서는 자동으로 등록됩니다.</p>
-      </details>
-    </section>
+    <div id="v-ref" class="ref-line"></div>
 
     <section class="card" id="v-empty"><p class="hint">검증할 서류가 없습니다. 먼저 <a href="#collect">증빙서류 취합</a>에서 서류를 올려 주세요.</p></section>
 
@@ -211,6 +185,7 @@
 <script src="js/fares.js"></script>
 <script src="js/verify.js"></script>
 <script src="js/refdocs.js"></script>
+<script src="js/refstore.js"></script>
 <script src="js/app.js"></script>
 <script src="js/verify-app.js"></script>
 </body>

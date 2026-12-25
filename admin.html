@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>관리자 페이지 · 출장비 증빙서류</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='1' width='12' height='14' rx='2' fill='%23475467'/%3E%3Cpath d='M5 5h6M5 8h6M5 11h4' stroke='white' stroke-width='1.4'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body class="admin">
+<header class="top">
+  <div class="wrap">
+    <div class="top-row"><h1>관리자 페이지</h1><nav class="menu" aria-label="메뉴"><a href="index.html#collect">증빙서류 취합</a><a href="index.html#verify">증빙서류 검증</a></nav></div>
+    <p class="sub">증빙서류 검증에 쓰는 여비규정·100문100답·월별 운임표·지급 기준을 관리하고 각 PC에 배포합니다.</p>
+  </div>
+</header>
+<main class="wrap">
+  <p id="a-msg" class="admin-msg" aria-live="polite" hidden></p>
+
+  <section class="card">
+    <div class="result-head"><h2>배포 상태</h2>
+      <div class="actions"><button type="button" class="primary" id="a-publish">배포 파일 만들기</button><label class="btn"><input type="file" id="a-import" accept=".json" hidden>배포 파일 불러오기</label></div></div>
+    <div id="a-status"></div>
+    <p class="hint small">고친 내용은 이 PC에는 바로 반영됩니다. 다른 PC에는 <b>배포 파일 만들기</b>로 저장한 <code>rules-data.json</code>을 프로그램 폴더의 <code>rules</code> 안에 넣어 나눠 주세요.</p>
+  </section>
+
+  <section class="card">
+    <h2>월별 운임표 <small>항공사별 항공운임표(탑승월 기준)와 KTX 운임표</small></h2>
+    <div class="row-acts"><label class="btn"><input type="file" id="a-fare-file" multiple accept=".pdf,image/*" hidden>운임표 PDF 올리기</label><button type="button" id="a-fare-paste">표 붙여넣기·직접 입력</button></div>
+    <div id="a-fare-drafts"></div>
+    <div id="a-fare-list" class="table-scroll"></div>
+  </section>
+
+  <section class="card">
+    <h2>여비규정 · 100문100답 <small>여비규정이 1순위, 규정에서 확인되지 않으면 100문100답을 참고합니다</small></h2>
+    <div class="ref-grid">
+      <label class="ref-slot"><b>기관 여비규정</b><span id="a-reg-state">등록되지 않음</span><input type="file" data-doc="reg" accept=".hwpx,.pdf"></label>
+      <label class="ref-slot"><b>공무원여비 100문100답</b><span id="a-qa-state">등록되지 않음</span><input type="file" data-doc="qa" accept=".pdf,.hwpx"></label>
+    </div>
+    <h3>검색 확인 <small class="hint">질문했을 때 어떤 조문이 찾아지는지 봅니다. 비워 두면 나뉜 항목 전체를 보여줍니다</small></h3>
+    <form id="a-find" class="ask" autocomplete="off"><select id="a-src" aria-label="문서"><option value="">모든 문서</option><option value="reg">여비규정</option><option value="std">운영기준</option><option value="qa">100문100답</option></select><input id="a-q" placeholder="예: 숙박비 상한을 넘으면?" aria-label="검색어"><button type="submit">검색</button></form>
+    <div id="a-chunks" class="chunks"></div>
+  </section>
+
+  <section class="card">
+    <h2>지급 기준 금액 <small>여비규정 별표 1 등. 규정이 개정되면 함께 고쳐 주세요</small></h2>
+    <form id="a-rates" class="grid-form" autocomplete="off"></form>
+  </section>
+</main>
+<script src="lib/jszip.min.js"></script>
+<script src="lib/pdfjs/pdf.min.js"></script>
+<script src="lib/tesseract/tesseract.min.js"></script>
+<script src="js/extract.js"></script>
+<script src="js/ocr-paddle.js"></script>
+<script src="js/ingest.js"></script>
+<script src="js/rag.js"></script>
+<script src="js/fares.js"></script>
+<script src="js/verify.js"></script>
+<script src="js/refdocs.js"></script>
+<script src="js/refstore.js"></script>
+<script src="js/admin-app.js"></script>
+</body>
+</html>

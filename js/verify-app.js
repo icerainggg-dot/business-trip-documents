@@ -1,17 +1,16 @@
 /*
  * [증빙서류 검증] 화면
  *  취합 결과(window.BTD) + 출장 정보 + 기준자료(규정·100문100답·운임표) → Verify.check 결과 표시, 규정에 묻기(Rag)
- *  기준자료는 이 PC의 브라우저(IndexedDB)에 보관하고, 폴더의 rules/rules-data.json 이 있으면 자동으로 가져온다
+ *  기준자료는 읽기만 한다. 등록·수정·배포는 관리자 페이지(admin.html, js/admin-app.js)에서 한다
  */
 (function () {
   'use strict';
   const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const won = Verify.won;
-  const AIRLINES = ['대한항공', '아시아나항공', '제주항공', '진에어', '티웨이항공', '에어부산', '에어서울', '이스타항공', '에어로케이', '에어프레미아', '파라타항공'];
   const ls = { get: k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 저장 불가: 이번 세션만 */ } } };
 
-  const S = { docs: { reg: null, qa: null }, fares: [], drafts: [], rates: ls.get('btd.rates') || {}, index: null, data: null, res: null, legSet: {}, touched: new Set(), askSeq: 0, opinion: null };
+  const S = { index: null, data: null, res: null, legSet: {}, touched: new Set(), askSeq: 0, opinion: null };
 
   // ───────────────────────── 메뉴 ─────────────────────────
   function show() {
@@ -23,165 +22,20 @@
   }
   window.addEventListener('hashchange', () => { show(); window.scrollTo(0, 0); });
 
-  // ───────────────────────── 기준자료: 규정 · 100문100답 ─────────────────────────
-  function refMsg(t, cls) { const el = $('#v-ref-msg'); el.textContent = t || ''; el.className = 'hint' + (cls ? ' ' + cls : ''); }
-  function rebuildIndex() { S.index = Rag.buildIndex([...((S.docs.reg || {}).chunks || []), ...Rag.STD_CHUNKS, ...((S.docs.qa || {}).chunks || [])]); }
-  async function readRef(src, file) {
-    const buf = await file.arrayBuffer(), hwpx = /\.hwpx$/i.test(file.name);
-    const lines = hwpx ? null : await RefDocs.pdfLines(buf), text = hwpx ? await RefDocs.hwpxText(buf) : lines.map(l => l.text).join('\n');
-    if (text.replace(/\s/g, '').length < 200) throw new Error('글자를 읽지 못했습니다. 스캔본이 아닌 글자가 있는 파일(HWPX·PDF)을 올려 주세요');
-    let chunks = src === 'reg' ? Rag.chunkRegulation(text) : lines ? Rag.chunkQA(lines) : [];
-    if (src === 'reg' && chunks.filter(c => /조/.test(c.ref)).length < 5) throw new Error("'제1조(목적)' 같은 조문을 찾지 못했습니다. 여비규정 파일이 맞는지 확인하세요");
-    if (src === 'qa' && chunks.filter(c => /^qa:\d/.test(c.id)).length < 10) chunks = Rag.chunkPlain(text, 'qa', '100문100답');
-    return { name: file.name, chunks, at: Date.now() };
-  }
-  $$('input[data-doc]').forEach(inp => inp.addEventListener('change', async () => {
-    const f = inp.files[0], src = inp.dataset.doc; inp.value = '';
-    if (!f) return;
-    refMsg(`${f.name} 읽는 중…`);
-    try {
-      S.docs[src] = await readRef(src, f);
-      await RefDocs.store.set('docs', S.docs);
-      rebuildIndex(); renderRef(); refresh();
-      refMsg(`${f.name}: ${S.docs[src].chunks.length}개 ${src === 'reg' ? '조문·별표 항목' : '문답·해설'}으로 나눠 등록했습니다.`, 'ok');
-    } catch (e) { console.error(e); refMsg(`${f.name}: ${e.message || e}`, 'err'); }
-  }));
-  // 등록한 규정의 별표 1에 지급 기준 금액이 그대로 있는지 (규정이 개정됐는데 금액 설정이 옛것인 경우를 잡음)
-  function rateMismatch() {
-    const t1 = ((S.docs.reg || {}).chunks || []).find(c => c.id === 'reg:별표1');
-    if (!t1) return [];
-    const R = rates(), has = n => t1.text.includes(Number(n).toLocaleString('en-US'));
-    return [['일비', R.perDiem], ['식비', R.meal], ['숙박비 상한(서울)', R.capSeoul], ['숙박비 상한(광역시)', R.capMetro], ['숙박비 상한(제주)', R.capJeju], ['숙박비 상한(그 밖)', R.capOther]].filter(([, n]) => !has(n));
-  }
+  // ───────────────────────── 기준자료 (읽기 전용 — 관리는 admin.html) ─────────────────────────
+  let hasAdmin = false; // 이 폴더에 관리자 페이지가 있는지 (배포본에는 없음)
   function renderRef() {
-    for (const k of ['reg', 'qa']) {
-      const d = S.docs[k], el = $(`#v-${k}-state`);
-      el.textContent = d ? `등록됨 · ${d.name} · ${d.chunks.length}개 항목` : '등록되지 않음'; el.className = d ? 'ok' : '';
-    }
-    const need = [!S.docs.reg && '여비규정', !S.docs.qa && '100문100답', !S.fares.some(f => f.kind === 'air') && '항공운임표', !S.fares.some(f => f.kind === 'ktx') && 'KTX 운임표'].filter(Boolean);
-    const b = $('#v-ref-badge');
-    b.textContent = need.length ? `등록 필요: ${need.join(', ')}` : `규정 · 100문100답 · 운임표 ${S.fares.length}건 등록됨`; b.className = need.length ? 'warn' : '';
-    const mm = rateMismatch();
-    if (mm.length) refMsg(`지급 기준 금액이 등록한 여비규정 별표 1과 다릅니다: ${mm.map(([n, v]) => `${n} ${won(v)}`).join(', ')}. 아래 '지급 기준 금액'을 규정에 맞게 고치세요.`, 'err');
-    renderFares();
+    const s = RefStore.state, miss = RefStore.missing(), d = s.at ? new Date(s.at) : null, air = s.fares.filter(f => f.kind === 'air').sort((a, b) => b.month.localeCompare(a.month));
+    $('#v-ref').innerHTML = `<b>기준자료</b> ${d ? `<span>${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()} 기준</span>` : ''}
+      ${s.docs.reg ? `<span class="tag ok" title="${esc(s.docs.reg.name)}">여비규정</span>` : ''}${s.docs.qa ? `<span class="tag ok" title="${esc(s.docs.qa.name)}">100문100답</span>` : ''}
+      ${air.slice(0, 6).map(f => `<span class="tag">${esc(RefStore.fareTitle(f))}</span>`).join('')}${air.length > 6 ? `<span title="${esc(air.slice(6).map(RefStore.fareTitle).join(', '))}">외 ${air.length - 6}건</span>` : ''}${s.fares.some(f => f.kind === 'ktx') ? '<span class="tag">KTX 운임표</span>' : ''}
+      ${miss.length ? `<span class="tag warn">없음: ${miss.join(', ')}</span>` : ''}${RefStore.rateMismatch().length ? '<span class="tag err">지급 기준 금액이 규정 별표 1과 다름</span>' : ''}
+      ${hasAdmin ? '<a href="admin.html">관리자 페이지</a>' : miss.length ? '<span>여비 담당자에게 기준자료(rules-data.json)를 요청하세요.</span>' : ''}`;
   }
-
-  // ───────────────────────── 지급 기준 금액 ─────────────────────────
-  const rates = () => Object.assign({}, Verify.DEFAULTS, S.rates);
-  const RATE_FIELDS = [['perDiem', '일비 (1일)'], ['meal', '식비 (1일)'], ['capSeoul', '숙박 상한 · 서울'], ['capMetro', '숙박 상한 · 광역시'], ['capJeju', '숙박 상한 · 제주'], ['capOther', '숙박 상한 · 그 밖'],
-    ['dayPerDiem', '당일출장 일비'], ['dayMeal', '당일출장 식비'], ['localOver4h', '근무지 내 4시간 이상'], ['localUnder4h', '근무지 내 4시간 미만'], ['friendNight', '친지 숙박 정액 (1박)']];
-  function renderRates() {
-    const R = rates();
-    $('#v-rates').innerHTML = RATE_FIELDS.map(([k, l]) => `<label>${l}<input name="${k}" type="number" min="0" step="10" value="${R[k]}"></label>`).join('') +
-      `<label>전일출발 추가액<select name="prevMode"><option value="both"${R.prevMode === 'both' ? ' selected' : ''}>일비·식비 각각의 1/3</option><option value="meal"${R.prevMode === 'meal' ? ' selected' : ''}>일비 전액 + 식비 1/3</option></select></label>
-      <label>&nbsp;<button type="button" id="v-rates-reset">기본값으로</button></label>`;
-  }
-  $('#v-rates').addEventListener('change', e => { const n = e.target.name; if (!n) return; S.rates[n] = n === 'prevMode' ? e.target.value : (+e.target.value || 0); ls.set('btd.rates', S.rates); refMsg(''); renderRef(); refresh(); });
-  $('#v-rates').addEventListener('click', e => { if (e.target.id === 'v-rates-reset') { S.rates = {}; ls.set('btd.rates', {}); renderRates(); refMsg(''); renderRef(); refresh(); } });
-
-  // ───────────────────────── 운임표 ─────────────────────────
-  const fareId = f => [f.kind, f.kind === 'air' ? f.airline : 'KTX', f.month].join('|');
-  const fareTitle = f => f.kind === 'ktx' ? `KTX 운임표${f.month ? ' ' + f.month : ''}` : `${f.airline || '항공사?'} ${f.month || '월?'}`;
-  const saveFares = () => RefDocs.store.set('fares', S.fares);
-  const blank = o => Object.assign({ kind: 'air', airline: '', month: '', rows: [], fuel: 0, airport: 0, weekend: '금토일', peak: '', notes: [], name: '직접 입력', key: Math.random().toString(36).slice(2) }, o);
-  $('#v-fare-file').addEventListener('change', async e => {
-    const list = [...e.target.files]; e.target.value = '';
-    for (const f of list) {
-      refMsg(`${f.name} 읽는 중…`);
-      try {
-        let input = '';
-        if (/\.pdf$/i.test(f.name)) { input = await RefDocs.pdfLines(await f.arrayBuffer()); if (input.map(l => l.text).join('').length < 30) input = ''; }
-        if (!input) { // 스캔 PDF·이미지: 취합과 같은 글자 인식
-          const doc = { file: f, name: f.name, ext: f.name.split('.').pop().toLowerCase() };
-          input = await Ingest.ingest(doc, m => refMsg(`${f.name}: ${m}`));
-        }
-        S.drafts.push(blank(Object.assign(Fares.parse(input, f.name), { name: f.name })));
-        refMsg('운임표를 읽었습니다. 아래 금액을 원본과 맞춰 본 뒤 [확인하고 저장]을 누르세요.', 'ok');
-      } catch (err) { console.error(err); refMsg(`${f.name}: ${err.message || err}`, 'err'); }
-      renderFares();
-    }
-  });
-  $('#v-fare-paste').addEventListener('click', () => { S.drafts.push(blank({ paste: true, rows: [{ a: '제주', b: '김포', season: '주중', cls: '일반석', amount: '', total: true }] })); renderFares(); });
-  const opt = (list, v) => list.map(x => { const [k, l] = Array.isArray(x) ? x : [x, x || '?']; return `<option value="${esc(k)}"${k === v ? ' selected' : ''}>${esc(l)}</option>`; }).join('');
-  function draftHtml(d) {
-    const air = d.kind === 'air';
-    return `<div class="fare-edit" data-key="${d.key}"><b>${esc(d.name)}</b>
-      ${d.notes.length ? `<ul class="notes">${d.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
-      ${d.paste ? `<textarea rows="4" data-f="pasteText" placeholder="항공사 홈페이지나 PDF의 운임표를 복사해 여기에 붙여넣으면 아래 표로 바꿉니다" aria-label="운임표 붙여넣기">${esc(d.pasteText || '')}</textarea><div class="row-acts"><button type="button" data-act="parse">붙여넣은 표 읽기</button></div>` : ''}
-      <div class="grid-form">
-        <label>종류<select data-f="kind">${opt([['air', '항공운임표'], ['ktx', 'KTX 운임표']], d.kind)}</select></label>
-        ${air ? `<label>항공사<select data-f="airline">${opt([['', '고르세요'], ...AIRLINES], d.airline)}</select></label>` : ''}
-        <label>${air ? '적용 월 (탑승월)' : '시행 월 (선택)'}<input type="month" data-f="month" value="${esc(d.month)}"></label>
-        ${air ? `<label>유류할증료(원)<input type="number" data-f="fuel" min="0" value="${d.fuel || ''}"></label><label>공항시설사용료(원)<input type="number" data-f="airport" min="0" value="${d.airport || ''}"></label>
-        <label>주말 요일<input data-f="weekend" value="${esc(d.weekend)}"></label><label>성수기 기간<input data-f="peak" value="${esc(d.peak)}" placeholder="2026-12-24~2027-01-03"></label>` : ''}
-      </div>
-      <div class="table-scroll"><table class="tbl"><thead><tr><th>구간</th><th></th><th>구분</th><th>등급</th><th class="num">금액</th><th>금액 종류</th><th></th></tr></thead><tbody>
-      ${d.rows.map((r, i) => `<tr data-i="${i}"><td><input data-r="a" value="${esc(r.a)}" aria-label="출발지"></td><td><input data-r="b" value="${esc(r.b)}" aria-label="도착지"></td>
-        <td><select data-r="season" aria-label="구분">${opt([['', '고르세요'], ...Fares.SEASONS], r.season)}</select></td><td><select data-r="cls" aria-label="등급">${opt(air ? ['일반석', '비즈니스'] : ['일반실', '특실'], r.cls)}</select></td>
-        <td><input type="number" data-r="amount" min="0" value="${r.amount}" aria-label="금액"></td><td>${air ? `<select data-r="total" aria-label="금액 종류">${opt([['1', '총액'], ['', '운임만']], r.total ? '1' : '')}</select>` : '총액'}</td><td><button type="button" data-act="rmrow" title="이 줄 삭제">×</button></td></tr>`).join('')}
-      </tbody></table></div>
-      <div class="row-acts"><button type="button" data-act="addrow">+ 구간 추가</button><button type="button" class="primary" data-act="save">확인하고 저장</button><button type="button" class="ghost" data-act="cancel">취소</button></div></div>`;
-  }
-  function renderFares() {
-    $('#v-fare-drafts').innerHTML = S.drafts.map(draftHtml).join('');
-    const list = S.fares.slice().sort((a, b) => b.month.localeCompare(a.month) || fareTitle(a).localeCompare(fareTitle(b)));
-    $('#v-fare-list').innerHTML = list.length ? `<table class="tbl"><thead><tr><th>운임표</th><th>구간 수</th><th>출처</th><th></th></tr></thead><tbody>${list.map(f => `<tr data-id="${esc(f.id)}"><td><b>${esc(fareTitle(f))}</b></td><td>${new Set(f.rows.map(r => [r.a, r.b].sort().join())).size}</td><td class="sub">${esc(f.name)}</td><td class="num"><button type="button" data-act="edit">보기·고치기</button> <button type="button" data-act="del">삭제</button></td></tr>`).join('')}</tbody></table>`
-      : '<p class="hint">등록된 운임표가 없습니다. 항공사 홈페이지의 월별 국내선 운임표를 PDF로 저장해 올리세요.</p>';
-  }
-  $('#v-fare-drafts').addEventListener('change', e => {
-    const d = S.drafts.find(x => x.key === (e.target.closest('.fare-edit') || { dataset: {} }).dataset.key); if (!d) return;
-    const { f, r } = e.target.dataset, v = e.target.value;
-    if (f) { d[f] = /^(fuel|airport)$/.test(f) ? +v || 0 : v; if (f === 'kind') { d.rows.forEach(x => { x.cls = v === 'ktx' ? '일반실' : '일반석'; x.season = v === 'ktx' ? '기본' : x.season; x.total = v === 'ktx' || x.total; }); renderFares(); } }
-    if (r) d.rows[+e.target.closest('tr').dataset.i][r] = r === 'amount' ? +v || 0 : r === 'total' ? !!v : v.trim();
-  });
-  $('#v-fare-drafts').addEventListener('click', async e => {
-    const act = e.target.dataset.act, d = act && S.drafts.find(x => x.key === e.target.closest('.fare-edit').dataset.key); if (!d) return;
-    if (act === 'rmrow') d.rows.splice(+e.target.closest('tr').dataset.i, 1);
-    if (act === 'addrow') { const l = d.rows[d.rows.length - 1] || {}; d.rows.push({ a: l.a || '', b: '', season: d.kind === 'ktx' ? '기본' : '주중', cls: d.kind === 'ktx' ? '일반실' : '일반석', amount: '', total: d.kind === 'ktx' || l.total !== false }); }
-    if (act === 'parse') { const p = Fares.parse($('textarea', e.target.closest('.fare-edit')).value, ''); Object.assign(d, p, { airline: p.airline || d.airline, month: p.month || d.month, paste: !p.rows.length }); }
-    if (act === 'cancel') S.drafts.splice(S.drafts.indexOf(d), 1);
-    if (act === 'save') {
-      const rows = d.rows.filter(r => r.a && r.b && +r.amount > 0), bad = d.kind === 'air' && (!d.airline ? '항공사를 고르세요.' : !/^\d{4}-\d{2}$/.test(d.month) ? '적용 월을 입력하세요.' : rows.some(r => !r.season) ? '구분(주중·주말·성수기)이 비어 있는 줄이 있습니다.' : '');
-      if (bad || !rows.length) { alert(bad || '구간과 금액이 있는 줄이 없습니다.'); return; }
-      const f = { kind: d.kind, airline: d.kind === 'air' ? d.airline : '', month: d.month || '', rows: rows.map(({ a, b, season, cls, amount, total }) => ({ a, b, season, cls, amount: +amount, total: !!total })), fuel: d.fuel, airport: d.airport, weekend: d.weekend || '금토일', peak: d.peak, name: d.name, savedAt: Date.now() };
-      f.id = fareId(f);
-      const old = S.fares.find(x => x.id === f.id);
-      if (old && d.editing !== f.id && !confirm(`${fareTitle(f)} 운임표가 이미 있습니다. 새 표로 바꿀까요?`)) return;
-      S.fares = S.fares.filter(x => x.id !== f.id && x.id !== d.editing).concat(f); S.drafts.splice(S.drafts.indexOf(d), 1);
-      await saveFares(); refMsg(`${fareTitle(f)} 운임표를 저장했습니다.`, 'ok'); renderRef(); refresh(); return;
-    }
-    renderFares();
-  });
-  $('#v-fare-list').addEventListener('click', async e => {
-    const act = e.target.dataset.act, f = act && S.fares.find(x => x.id === e.target.closest('tr').dataset.id); if (!f) return;
-    if (act === 'edit' && !S.drafts.some(d => d.editing === f.id)) { S.drafts.push(blank(Object.assign(JSON.parse(JSON.stringify(f)), { editing: f.id, notes: [] }))); renderFares(); }
-    if (act === 'del' && confirm(`${fareTitle(f)} 운임표를 삭제할까요?`)) { S.fares = S.fares.filter(x => x !== f); await saveFares(); renderRef(); refresh(); }
-  });
-
-  // ───────────────────────── 내보내기 · 가져오기 ─────────────────────────
-  $('#v-export').addEventListener('click', () => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify({ type: 'btd-rules', version: 1, at: Date.now(), docs: S.docs, fares: S.fares, rates: S.rates })], { type: 'application/json' }));
-    a.download = 'rules-data.json'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-  });
-  const okChunks = d => d && Array.isArray(d.chunks) && d.chunks.every(c => c && typeof c.id === 'string' && typeof c.text === 'string' && Rag.SRC[c.src]);
-  const okFare = f => f && (f.kind === 'air' || f.kind === 'ktx') && Array.isArray(f.rows) && typeof f.month === 'string';
-  // 더 새로운 것만 반영 → 이 PC에서 고친 내용이 옛 배포 파일로 덮이지 않음
-  async function merge(j) {
-    if (!j || j.type !== 'btd-rules') throw new Error('기준자료 파일(rules-data.json)이 아닙니다');
-    let n = 0;
-    for (const k of ['reg', 'qa']) { const d = (j.docs || {})[k]; if (okChunks(d) && (!S.docs[k] || d.at > S.docs[k].at)) { S.docs[k] = d; n++; } }
-    (j.fares || []).filter(okFare).forEach(f => { f.id = fareId(f); const old = S.fares.find(x => x.id === f.id); if (!old || f.savedAt > old.savedAt) { S.fares = S.fares.filter(x => x !== old).concat(f); n++; } });
-    if (j.rates && !Object.keys(S.rates).length && Object.keys(j.rates).length) { for (const k in j.rates) if (k in Verify.DEFAULTS) S.rates[k] = k === 'prevMode' ? (j.rates[k] === 'meal' ? 'meal' : 'both') : +j.rates[k] || 0; ls.set('btd.rates', S.rates); n++; }
-    if (n) { await RefDocs.store.set('docs', S.docs); await saveFares(); rebuildIndex(); renderRates(); renderRef(); refresh(); }
-    return n;
-  }
-  $('#v-import').addEventListener('change', async e => {
-    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-    try { const n = await merge(JSON.parse(await f.text())); refMsg(n ? `기준자료 ${n}건을 가져왔습니다.` : '이미 같거나 더 새로운 자료가 있어 바뀐 것이 없습니다.', 'ok'); } catch (err) { refMsg(`${f.name}: ${err instanceof SyntaxError ? '파일 내용을 읽을 수 없습니다' : err.message}`, 'err'); }
-  });
+  const askAdmin = () => hasAdmin ? '<a href="admin.html">관리자 페이지</a>에서 등록하면 다시 계산합니다.' : '여비 담당자에게 최신 기준자료를 요청하세요.';
 
   // ───────────────────────── 출장 정보 ─────────────────────────
+  const opt = (list, v) => list.map(x => { const [k, l] = Array.isArray(x) ? x : [x, x || '?']; return `<option value="${esc(k)}"${k === v ? ' selected' : ''}>${esc(l)}</option>`; }).join('');
   const form = $('#v-trip'), el = form.elements;
   el.kind.innerHTML = opt(Object.entries(Verify.KINDS), 'outside');
   el.grade.innerHTML = opt(Object.entries(Verify.GRADES).map(([k, g]) => [k, g.label]), 'staff');
@@ -242,7 +96,7 @@
     $('#v-summary').innerHTML = `<div class="kpis"><div class="${r.holds ? 'mid' : 'good'}"><b>${won(T.all)}</b><span>지급 가능액${r.holds ? ` · 확인 필요 ${r.holds}건 (바뀔 수 있음)` : ''}</span></div>
       <div><b>${won(T.fare)}</b><span>운임</span></div><div><b>${won(T.perDiem)}</b><span>일비</span></div><div><b>${won(T.meal)}</b><span>식비</span></div><div><b>${won(T.lodging)}</b><span>숙박비</span></div>
       ${T.cut ? `<div class="mid"><b>${won(T.cut)}</b><span>영수증 중 인정되지 않는 금액</span></div>` : ''}</div>`;
-    $('#v-missing').innerHTML = r.missingFares.length ? `<p class="missing">필요한 운임표: <b>${r.missingFares.map(m => m.kind === 'ktx' ? 'KTX 운임표' : `${esc(m.airline)} ${esc(m.month)}`).join(', ')}</b> — 위 <a href="#verify" data-open-ref>기준자료</a>에서 등록하면 다시 계산합니다.</p>` : '';
+    $('#v-missing').innerHTML = r.missingFares.length ? `<p class="missing">필요한 운임표: <b>${r.missingFares.map(m => m.kind === 'ktx' ? 'KTX 운임표' : `${esc(m.airline)} ${esc(m.month)}`).join(', ')}</b> — ${askAdmin()}</p>` : '';
     $('#v-findings').innerHTML = r.findings.length ? `<h3>검증 의견</h3><ul class="issues">${r.findings.map(f => `<li class="${LV[f.level][0]}"><span class="lv">${LV[f.level][1]}</span><span class="area">${esc(f.area)}</span><span class="msg"><span>${esc(f.msg)}${f.ids.length ? ` <a href="#verify" data-doc-open="${esc(f.ids[0])}" class="no-print">서류 보기</a>` : ''}</span>${cites(f.basis)}</span></li>`).join('')}</ul>` : '<p class="allgood">규정에 어긋나는 항목이 없습니다.</p>';
     let g = '';
     $('#v-items').innerHTML = `<table class="tbl"><thead><tr><th>항목</th><th>계산 · 근거</th><th class="num">영수증</th><th class="num">지급 가능</th><th>판정</th></tr></thead><tbody>${r.items.map(i => {
@@ -253,14 +107,14 @@
   function openRef(id) {
     const c = S.index && S.index.byId.get(id), src = id.split(':')[0], lab = Rag.SRC[src] ? Rag.SRC[src].label : '';
     $('#ref-dlg .body').innerHTML = c ? `<h3>${esc(lab)} ${esc(c.ref)}${c.title && src !== 'reg' ? ` · ${esc(c.title)}` : ''}</h3>${src === 'qa' ? '<p class="hint">국가공무원 대상 해설입니다. 일비·식비·숙박비 금액과 상한은 기관 여비규정이 우선합니다.</p>' : src === 'std' ? '<p class="hint">여비규정에 직접 적혀 있지 않아 따로 정한 검증 기준입니다.</p>' : ''}<pre>${esc(c.text)}</pre>${c.rule ? `<p class="hint">관련 규정: ${esc(c.rule)}</p>` : ''}`
-      : `<h3>${esc(lab)} ${esc(id.split(':')[1])}</h3><p>${esc(lab)} 파일을 [기준자료]에 등록하면 원문을 볼 수 있습니다.</p>`;
+      : `<h3>${esc(lab)} ${esc(id.split(':')[1])}</h3><p>${esc(lab)} 파일이 기준자료에 등록되면 원문을 볼 수 있습니다.</p>`;
     $('#ref-dlg').showModal();
   }
   $('#ref-dlg').addEventListener('click', e => { if (e.target.id === 'ref-dlg' || e.target.classList.contains('close')) $('#ref-dlg').close(); });
   $('#view-verify').addEventListener('click', e => {
-    const t = e.target.closest('[data-ref],[data-doc-open],[data-open-ref]'); if (!t) return;
+    const t = e.target.closest('[data-ref],[data-doc-open]'); if (!t) return;
     e.preventDefault();
-    if (t.dataset.ref) openRef(t.dataset.ref); else if (t.dataset.docOpen) BTD.openDoc(t.dataset.docOpen); else { $('#v-ref').open = true; $('#v-ref').scrollIntoView({ behavior: 'smooth' }); }
+    if (t.dataset.ref) openRef(t.dataset.ref); else BTD.openDoc(t.dataset.docOpen);
   });
   $('#v-print').addEventListener('click', () => window.print());
 
@@ -275,7 +129,7 @@
     autofill();
     const trip = readTrip(); trip.basePre = S.basePre; trip.basePost = S.basePost;
     S.trip = trip;
-    S.res = Verify.check(S.data, trip, S.legSet, S.fares, S.rates);
+    S.res = Verify.check(S.data, trip, S.legSet, RefStore.state.fares, RefStore.state.rates);
     if (BTD.pending) S.res.findings.unshift({ level: 'warn', area: '증빙', msg: `아직 ${BTD.pending}개 파일을 읽는 중입니다. 끝나면 결과가 바뀝니다.`, basis: [], ids: [] });
     renderLegs(S.res); renderReport(S.res, trip);
     $('#v-ai').hidden = !llm;
@@ -311,8 +165,8 @@
     if (my !== S.askSeq) return;
     const others = [...a.hits.reg, ...a.hits.qa].map(h => h.chunk).filter(c => !a.cites.includes(c));
     const odd = a.answer ? strangeAmounts(a.answer, a.cites.map(c => c.text).join('\n') + q) : [];
-    const from = a.from === 'reg' ? ['', '여비규정·운영기준에서 확인'] : a.from === 'qa' ? ['qa', '여비규정에서 확인되지 않아 100문100답을 참고함'] : a.from === 'search' ? ['', '관련 조문 원문 — 여비규정을 먼저 보고, 거기에 없는 내용은 100문100답을 참고하세요'] : ['none', S.docs.reg || S.docs.qa ? '기준 문서에서 답을 확인하지 못했습니다' : '기준 문서가 등록되지 않았습니다'];
-    out.innerHTML = `<div class="answer">${err ? `<p class="hint">AI 답변에 실패해 조문만 보여줍니다: ${esc(err)}</p>` : ''}${!S.docs.reg ? '<p class="hint">여비규정이 등록되지 않아 규정 조문은 찾지 못합니다. [기준자료]에서 등록하세요.</p>' : ''}
+    const from = a.from === 'reg' ? ['', '여비규정·운영기준에서 확인'] : a.from === 'qa' ? ['qa', '여비규정에서 확인되지 않아 100문100답을 참고함'] : a.from === 'search' ? ['', '관련 조문 원문 — 여비규정을 먼저 보고, 거기에 없는 내용은 100문100답을 참고하세요'] : ['none', RefStore.state.docs.reg || RefStore.state.docs.qa ? '기준 문서에서 답을 확인하지 못했습니다' : '기준 문서가 등록되지 않았습니다'];
+    out.innerHTML = `<div class="answer">${err ? `<p class="hint">AI 답변에 실패해 조문만 보여줍니다: ${esc(err)}</p>` : ''}${!RefStore.state.docs.reg ? '<p class="hint">여비규정이 등록되지 않아 규정 조문은 찾지 못합니다.</p>' : ''}
       <span class="from ${from[0]}">${from[1]}</span>${a.answer ? `<p>${esc(a.answer)}</p>` : ''}${odd.length ? `<p class="hint" style="color:var(--err)">근거에 없는 금액(${odd.map(won).join(', ')})이 답에 있습니다. 원문을 확인하세요.</p>` : ''}
       ${a.cites.map(quote).join('')}${a.cites.some(c => c.src === 'qa') ? '<p class="hint">100문100답은 국가공무원 기준입니다. 금액과 상한은 기관 여비규정 별표 1이 우선합니다.</p>' : ''}
       ${others.length ? `<details><summary>함께 찾은 조문 ${others.length}개</summary>${others.map(quote).join('')}</details>` : ''}</div>`;
@@ -344,13 +198,13 @@
   });
 
   // ───────────────────────── 시작 ─────────────────────────
+  function useRef() { S.index = RefStore.buildIndex(); renderRef(); refresh(); }
   (async () => {
-    rebuildIndex(); renderRates();
-    try { S.docs = Object.assign(S.docs, await RefDocs.store.get('docs')); S.fares = (await RefDocs.store.get('fares')) || []; } catch (e) { console.error(e); refMsg('이 브라우저에 기준자료를 보관할 수 없어 창을 닫으면 사라집니다. 내보내기로 저장해 두세요.', 'err'); }
-    rebuildIndex();
-    if (location.protocol !== 'file:') { try { const r = await fetch('rules/rules-data.json', { cache: 'no-cache' }); if (r.ok) await merge(await r.json()); } catch (e) { console.error(e); } }
-    renderRef(); $('#v-ref').open = !S.docs.reg;
-    refresh();
+    S.index = RefStore.buildIndex();
+    if (location.protocol !== 'file:') { try { hasAdmin = (await fetch('admin.html', { method: 'HEAD', cache: 'no-cache' })).ok; } catch (e) { /* 없음 */ } }
+    await RefStore.load({ admin: hasAdmin });
+    useRef();
   })();
+  RefStore.onChange(useRef); // 관리자 페이지에서 바꾸면 열려 있는 검증 화면도 바로 다시 계산
   show();
 })();
