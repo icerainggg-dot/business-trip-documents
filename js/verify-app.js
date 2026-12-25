@@ -24,15 +24,17 @@
 
   // ───────────────────────── 기준자료 (읽기 전용 — 관리는 admin.html) ─────────────────────────
   let hasAdmin = false; // 이 폴더에 관리자 페이지가 있는지 (배포본에는 없음)
+  // 다른 웹사이트 안에서는 그 사이트의 관리 화면을 새 탭으로 연다. 이 화면에 올린 서류가 사라지지 않고, 고친 내용은 바로 반영된다
+  const adminUrl = (window.BTD_HOST || {}).adminUrl, adminLink = adminUrl ? `<a href="${esc(adminUrl)}" target="_blank">기준자료 관리</a>` : '<a href="admin.html">관리자 페이지</a>';
   function renderRef() {
     const s = RefStore.state, miss = RefStore.missing(), d = s.at ? new Date(s.at) : null, air = s.fares.filter(f => f.kind === 'air').sort((a, b) => b.month.localeCompare(a.month));
     $('#v-ref').innerHTML = `<b>기준자료</b> ${d ? `<span>${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()} 기준</span>` : ''}
       ${s.docs.reg ? `<span class="tag ok" title="${esc(s.docs.reg.name)}">여비규정</span>` : ''}${s.docs.qa ? `<span class="tag ok" title="${esc(s.docs.qa.name)}">100문100답</span>` : ''}
       ${air.slice(0, 6).map(f => `<span class="tag">${esc(RefStore.fareTitle(f))}</span>`).join('')}${air.length > 6 ? `<span title="${esc(air.slice(6).map(RefStore.fareTitle).join(', '))}">외 ${air.length - 6}건</span>` : ''}${s.fares.some(f => f.kind === 'ktx') ? '<span class="tag">KTX 운임표</span>' : ''}
       ${miss.length ? `<span class="tag warn">없음: ${miss.join(', ')}</span>` : ''}${RefStore.rateMismatch().length ? '<span class="tag err">지급 기준 금액이 규정 별표 1과 다름</span>' : ''}
-      ${hasAdmin ? '<a href="admin.html">관리자 페이지</a>' : miss.length ? '<span>여비 담당자에게 기준자료(rules-data.json)를 요청하세요.</span>' : ''}`;
+      ${hasAdmin ? adminLink : miss.length ? '<span>여비 담당자에게 기준자료(rules-data.json)를 요청하세요.</span>' : ''}`;
   }
-  const askAdmin = () => hasAdmin ? '<a href="admin.html">관리자 페이지</a>에서 등록하면 다시 계산합니다.' : '여비 담당자에게 최신 기준자료를 요청하세요.';
+  const askAdmin = () => hasAdmin ? adminLink + '에서 등록하면 다시 계산합니다.' : '여비 담당자에게 최신 기준자료를 요청하세요.';
 
   // ───────────────────────── 출장 정보 ─────────────────────────
   const opt = (list, v) => list.map(x => { const [k, l] = Array.isArray(x) ? x : [x, x || '?']; return `<option value="${esc(k)}"${k === v ? ' selected' : ''}>${esc(l)}</option>`; }).join('');

@@ -21,7 +21,7 @@
     <div class="result-head"><h2>배포 상태</h2>
       <div class="actions"><button type="button" class="primary" id="a-publish">배포 파일 만들기</button><label class="btn"><input type="file" id="a-import" accept=".json" hidden>배포 파일 불러오기</label></div></div>
     <div id="a-status"></div>
-    <p class="hint small">고친 내용은 이 PC에는 바로 반영됩니다. 다른 PC에는 <b>배포 파일 만들기</b>로 저장한 <code>rules-data.json</code>을 프로그램 폴더의 <code>rules</code> 안에 넣어 나눠 주세요.</p>
+    <p id="a-deploy-hint" class="hint small">고친 내용은 이 PC에는 바로 반영됩니다. 다른 PC에는 <b>배포 파일 만들기</b>로 저장한 <code>rules-data.json</code>을 프로그램 폴더의 <code>rules</code> 안에 넣어 나눠 주세요.</p>
   </section>
 
   <section class="card">
@@ -50,6 +50,7 @@
 <script src="lib/jszip.min.js"></script>
 <script src="lib/pdfjs/pdf.min.js"></script>
 <script src="lib/tesseract/tesseract.min.js"></script>
+<script src="js/host.js"></script>
 <script src="js/extract.js"></script>
 <script src="js/ocr-paddle.js"></script>
 <script src="js/ingest.js"></script>

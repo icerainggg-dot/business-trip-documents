@@ -9,6 +9,10 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const won = Verify.won, { fareId, fareTitle } = RefStore;
   const AIRLINES = ['대한항공', '아시아나항공', '제주항공', '진에어', '티웨이항공', '에어부산', '에어서울', '이스타항공', '에어로케이', '에어프레미아', '파라타항공'];
+  // 다른 웹사이트 안에 넣었을 때 (host.js): 메뉴는 그 사이트의 것을 쓰고, 배포 파일은 그 서버의 폴더에 넣는다
+  const HOST = window.BTD_HOST || null, rulesDir = (HOST || {}).rulesDir;
+  if (HOST) { document.body.classList.add('hosted'); $('.top .menu').hidden = true; $('.top h1').textContent = '출장비 기준자료 관리'; }
+  if (rulesDir) $('#a-deploy-hint').innerHTML = `고친 내용은 이 브라우저에는 바로 반영됩니다. 다른 PC에도 쓰려면 <b>배포 파일 만들기</b>로 저장한 <code>rules-data.json</code>을 서버의 <code>${esc(rulesDir)}</code> 폴더에 넣어 주세요.`;
   const drafts = []; // 확인 전 운임표
   let index = null;
   let msgTimer = 0;
@@ -43,7 +47,7 @@
       }
     } catch (e) { if (e.name !== 'AbortError') { console.error(e); msg('배포 파일을 저장하지 못했습니다: ' + (e.message || e), 'err'); } return; }
     await RefStore.published(at);
-    msg('배포 파일(rules-data.json)을 저장했습니다. 프로그램 폴더의 rules 안에 넣어 각 PC에 나눠 주세요. 받는 PC는 화면을 열 때 자동으로 반영됩니다.', 'ok'); render();
+    msg(`배포 파일(rules-data.json)을 저장했습니다. ${rulesDir ? `서버의 ${rulesDir} 폴더에 넣어 주세요. 다른 PC` : '프로그램 폴더의 rules 안에 넣어 각 PC에 나눠 주세요. 받는 PC'}는 화면을 열 때 자동으로 반영됩니다.`, 'ok'); render();
   });
   $('#a-import').addEventListener('change', async e => {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;

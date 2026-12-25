@@ -154,7 +154,7 @@ Ollama 등을 설치하지 않고, 폴더 안에 넣어 둔 **llama.cpp(`llama-s
 
 ## 다른 홈페이지 안에 넣기
 
-`index.html`, `css`, `js`, `lib` 네 가지를 홈페이지 서버에 올리고, 서버가 `js/host.js` 주소에 자기 설정을 대신 돌려주면 됩니다(형식은 `js/host.js` 주석 참고).
+`index.html`, `admin.html`, `css`, `js`, `lib` 를 홈페이지 서버에 올리고, 서버가 `js/host.js` 주소에 자기 설정을 대신 돌려주면 됩니다(형식은 `js/host.js` 주석 참고).
 
 - AI 주소와 모델이 서버 설정으로 고정되고, 화면에는 켜고 끄는 단추와 연결 테스트만 남습니다. 모델의 API 키는 서버에만 둡니다.
 - 서버는 `baseUrl` 아래에 `GET /models`, `POST /chat/completions`(OpenAI 형식)를 제공해야 합니다. 입력이 모델의 토큰 한도를 넘으면 413으로 답합니다. 그러면 서류 판독은 글자를 절반으로 줄여 한 번 더 묻습니다.
