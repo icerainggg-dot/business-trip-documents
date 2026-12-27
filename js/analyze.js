@@ -168,16 +168,20 @@
       lodgings.push({ id: c.id, confirm: c, receipt: r || null, why: r ? why : null });
     });
     LR.filter(r => !lrUsed.has(r.id)).forEach(r => lodgings.push({ id: r.id, confirm: null, receipt: r, why: null }));
+    const reversed = f => f && f.checkin && f.checkout && diffDays(f.checkin, f.checkout) < 0;
     lodgings.forEach(L => {
       const c = L.confirm, r = L.receipt;
       L.checkin = (c && c.f.checkin) || (r && r.f.checkin) || '';
       L.checkout = (c && c.f.checkout) || (r && r.f.checkout) || '';
       L.name = (c && c.f.lodgingName) || (r && r.f.lodgingName) || '';
       L.amount = r ? num(r.f.amount) : null;
-      L.nights = L.checkin && L.checkout ? diffDays(L.checkin, L.checkout) : null;
+      L.invalidDates = !!(reversed(L) || reversed(c && c.f) || reversed(r && r.f));
+      L.nights = !L.invalidDates && L.checkin && L.checkout ? diffDays(L.checkin, L.checkout) : null;
       L.checks = [];
     });
     lodgings.sort((a, b) => (a.checkin || '9').localeCompare(b.checkin || '9'));
+
+    const datedLodgings = lodgings.filter(L => !L.invalidDates);
 
     // ───────── 공문 ─────────
     const officials = of('official');
@@ -189,16 +193,16 @@
     if (!start || !end) {
       const cands = { s: [], e: [] };
       if (legDates.length) { cands.s.push(legDates[0]); cands.e.push(legDates[legDates.length - 1]); }
-      lodgings.forEach(L => { if (L.checkin) cands.s.push(L.checkin); if (L.checkout) cands.e.push(L.checkout); });
+      datedLodgings.forEach(L => { if (L.checkin) cands.s.push(L.checkin); if (L.checkout) cands.e.push(L.checkout); });
       if (!cands.s.length && off) { cands.s.push(off.f.periodStart); cands.e.push(off.f.periodEnd || off.f.periodStart); }
       if (!start && cands.s.length) start = cands.s.sort()[0];
       if (!end && cands.e.length) end = cands.e.sort().reverse()[0];
-      periodSrc = legDates.length || lodgings.length ? '증빙 날짜로 추정' : (off ? '공문 기간' : '');
+      periodSrc = legDates.length || datedLodgings.length ? '증빙 날짜로 추정' : (off ? '공문 기간' : '');
       if (start && end && end < start) end = start;
     }
     // LLM이 정한 출장기간: 교통·숙박 날짜를 모두 포함할 때만 사용
     if (P && !trip.start && !trip.end && P.period && P.period.start && P.period.end) {
-      const ds = legDates.concat(lodgings.flatMap(L => [L.checkin, L.checkout]).filter(Boolean));
+      const ds = legDates.concat(datedLodgings.flatMap(L => [L.checkin, L.checkout]).filter(Boolean));
       if (ds.every(d => d >= P.period.start && d <= P.period.end)) { start = P.period.start; end = P.period.end; periodSrc = 'AI 판단'; }
     }
     const days = start && end ? diffDays(start, end) + 1 : null;
@@ -210,8 +214,8 @@
       const a = legs[0], z = legs[legs.length - 1];
       if (a.from && z.to && X.samePlace(a.from, z.to)) trip = Object.assign({}, trip, { home: a.from, homeGuessed: true });
     }
-    const firstCheckin = lodgings.map(L => L.checkin).filter(Boolean).sort()[0];
-    const lastCheckout = lodgings.map(L => L.checkout).filter(Boolean).sort().reverse()[0];
+    const firstCheckin = datedLodgings.map(L => L.checkin).filter(Boolean).sort()[0];
+    const lastCheckout = datedLodgings.map(L => L.checkout).filter(Boolean).sort().reverse()[0];
     const outDay = firstCheckin && (!start || firstCheckin >= start) ? (start && start < firstCheckin ? start : firstCheckin) : start;
     const backDay = lastCheckout && (!end || lastCheckout <= end) ? (end && end > lastCheckout ? end : lastCheckout) : end;
     let dirGuessWeak = false;
@@ -425,11 +429,14 @@
           }
         }
       }
-      if (!L.checkin || !L.checkout) add('warn', '숙박', `${nm}: 체크인/체크아웃 날짜를 인식하지 못했습니다. 직접 입력하세요.`, ids);
+      if (L.invalidDates) {
+        L.checks.push({ ok: false, t: '숙박 날짜 역전' });
+        add('error', '숙박', `${nm}: 체크아웃이 체크인보다 이릅니다. 날짜 정정 전까지 숙박비를 합계에서 제외합니다.`, ids);
+      } else if (!L.checkin || !L.checkout) add('warn', '숙박', `${nm}: 체크인/체크아웃 날짜를 인식하지 못했습니다. 직접 입력하세요.`, ids);
       else {
-        if (out.length && out[out.length - 1].date && L === lodgings[0] && L.checkin !== out[out.length - 1].date)
+        if (out.length && out[out.length - 1].date && L === datedLodgings[0] && L.checkin !== out[out.length - 1].date)
           add('warn', '숙박', `${nm}: 체크인(${L.checkin})이 출발 교통편 이용일(${out[out.length - 1].date})과 다릅니다.`, ids);
-        if (back.length && back[0].date && L === lodgings[lodgings.length - 1] && L.checkout !== back[0].date)
+        if (back.length && back[0].date && L === datedLodgings[datedLodgings.length - 1] && L.checkout !== back[0].date)
           add('warn', '숙박', `${nm}: 체크아웃(${L.checkout})이 도착 교통편 이용일(${back[0].date})과 다릅니다.`, ids);
         if (start && end && (L.checkin < start || L.checkout > end))
           add('warn', '숙박', `${nm}: 숙박기간이 출장기간(${start}~${end})을 벗어납니다.`, ids);
@@ -486,7 +493,8 @@
     const countedR = new Set();
     let transportSum = 0;
     legs.forEach(l => l.receipts.forEach(r => { if (!countedR.has(r.id)) { countedR.add(r.id); transportSum += num(r.f.amount) || 0; } }));
-    const lodgingSum = lodgings.reduce((s, L) => s + (L.amount || 0), 0);
+    const pendingLodging = lodgings.reduce((s, L) => s + (L.invalidDates ? L.amount || 0 : 0), 0);
+    const lodgingSum = datedLodgings.reduce((s, L) => s + (L.amount || 0), 0);
     const carSum = car ? (car.cost || 0) + (car.toll || 0) : 0;
 
     // LLM 점검 의견 (같은 등급 안에서 규칙 점검보다 앞에)
@@ -500,7 +508,7 @@
       others: of('other'),
       issues,
       ai: aiInfo,
-      totals: { transport: transportSum, lodging: lodgingSum, car: carSum, all: transportSum + lodgingSum + carSum },
+      totals: { transport: transportSum, lodging: lodgingSum, pendingLodging, car: carSum, all: transportSum + lodgingSum + carSum },
     };
   }
 

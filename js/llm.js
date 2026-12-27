@@ -33,17 +33,24 @@
   // ───────────────────────── HTTP ─────────────────────────
   async function http(s, path, body, method) {
     const ctl = new AbortController();
+    const cancel = () => ctl.abort();
+    if (s.signal?.aborted) throw s.signal.reason;
+    s.signal?.addEventListener('abort', cancel, { once: true });
     const t = setTimeout(() => ctl.abort(), (s.timeoutSec || 300) * 1000);
     const headers = { 'Content-Type': 'application/json' };
     if (s.apiKey) headers.Authorization = 'Bearer ' + s.apiKey;
-    let res;
+    let res, txt;
     try {
       res = await fetch(baseOf(s) + path, { method: method || (body ? 'POST' : 'GET'), headers, body: body ? JSON.stringify(body) : undefined, signal: ctl.signal });
+      txt = await res.text();
     } catch (e) {
+      if (s.signal?.aborted) throw e;
       if (e.name === 'AbortError') throw new Error(`응답 시간 초과(${s.timeoutSec}초)`);
       throw new Error(`서버에 연결할 수 없습니다 (${baseOf(s)}). 서버 실행 여부와 주소, CORS 허용 설정을 확인하세요`);
-    } finally { clearTimeout(t); }
-    const txt = await res.text();
+    } finally {
+      clearTimeout(t);
+      s.signal?.removeEventListener('abort', cancel);
+    }
     if (!res.ok) throw new Error(`HTTP ${res.status}: ${txt.slice(0, 300)}`);
     try { return JSON.parse(txt); } catch (e) { throw new Error('서버 응답이 JSON이 아닙니다: ' + txt.slice(0, 200)); }
   }
@@ -71,7 +78,7 @@
         const r = await http(s, '/api/show', { model: s.model });
         const caps = r.capabilities || [];
         info = { vision: caps.includes('vision'), thinking: caps.includes('thinking') };
-      } catch (e) { /* 구버전 Ollama: 이름으로 추정 */ }
+      } catch (e) { if (s.signal?.aborted) throw e; /* 구버전 Ollama: 이름으로 추정 */ }
     }
     info.visionClaimed = info.vision;
     capCache[key] = info; // 아래 점검 요청이 다시 modelInfo를 부를 때 쓰도록 먼저 저장
@@ -83,7 +90,7 @@
         });
         info.vision = String(r.color).toLowerCase() === 'red';
         info.visionChecked = true;
-      } catch (e) { info.vision = false; info.visionChecked = true; }
+      } catch (e) { if (s.signal?.aborted) { delete capCache[key]; throw e; } info.vision = false; info.visionChecked = true; }
     }
     return info;
   }
