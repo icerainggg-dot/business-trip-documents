@@ -21,7 +21,16 @@
   const llmForm = $('#llm');
   let llmS = LLM.settingsOf((() => { try { return JSON.parse(localStorage.getItem(LLM_KEY) || '{}'); } catch (e) { return {}; } })());
   const llmOn = () => !!(llmS.enabled && llmS.model);
-  const ai = { plan: null, running: false, error: '', seq: 0, stale: false };
+  const ai = { plan: null, request: null, error: '', stale: false };
+  function invalidatePlan() {
+    if (ai.plan || ai.request) ai.stale = true;
+    ai.request?.abort();
+    ai.request = null;
+    ai.plan = null;
+    ai.error = '';
+    state.result = null;
+  }
+  tripForm.addEventListener('input', () => { invalidatePlan(); runAnalyze(); });
   function fillLlmForm() {
     const f = llmForm.elements;
     f.enabled.checked = !!llmS.enabled; f.provider.value = llmS.provider; f.baseUrl.value = llmS.baseUrl;
@@ -61,6 +70,8 @@
   llmForm.addEventListener('change', () => {
     const wasOn = llmOn();
     readLlmForm();
+    state.docs.forEach(d => d.request?.abort());
+    invalidatePlan();
     if (!wasOn && llmOn() && state.docs.some(d => d.status === 'done')) llmStatus('[AI로 다시 정리]를 누르면 이미 읽은 서류도 AI로 판독합니다.');
     scheduleAnalyze(0);
   });
@@ -95,36 +106,42 @@
   }
   // 서류 1건 AI 판독 → 규칙 인식값과 합쳐 문서 필드에 반영 (사용자가 고친 서류는 건드리지 않음)
   async function aiReadDoc(doc) {
-    if (doc.userTouched || !doc.auto) return;
+    if (!llmOn() || !state.docs.includes(doc) || doc.userTouched || !doc.auto || doc.aiBusy) return;
+    const request = new AbortController();
+    doc.request = request;
+    const cancelled = () => request.signal.aborted || !state.docs.includes(doc) || doc.userTouched;
     doc.aiBusy = true; updateStatus(doc);
     try {
       const rule = fieldsFromAuto(doc.auto);
-      const r = await LLM.extractDoc(llmS, Object.assign({}, doc, { f: rule }), await docImages(doc));
-      if (doc.userTouched) return;
+      const images = await docImages(doc);
+      if (cancelled()) return;
+      const r = await LLM.extractDoc({ ...llmS, signal: request.signal }, { ...doc, f: rule }, images);
+      if (cancelled()) return;
       const m = LLM.mergeDoc(rule, r, doc.auto);
       doc.ai = r; doc.aiSrc = m.src; doc.aiError = '';
       doc.f = Object.assign(m.f, { dir: doc.f.dir || 'auto' });
       doc.lowConfidence = false;
     } catch (e) {
+      if (cancelled()) return;
       console.error(e);
       doc.aiError = e.message || String(e);
-    } finally { doc.aiBusy = false; }
+    } finally { doc.request = null; doc.aiBusy = false; }
   }
   // 전체 서류 → AI 여정 정리 (늦게 끝난 이전 요청 결과는 버림)
   async function runPlan() {
     const docs = state.docs.filter(d => d.status === 'done');
     if (!llmOn() || !docs.length) return;
-    const my = ++ai.seq;
-    ai.running = true; ai.error = '';
+    invalidatePlan();
+    const request = new AbortController();
+    ai.request = request;
     runAnalyze();
     try {
-      const p = await LLM.planTrip(llmS, trip(), docs);
-      if (my === ai.seq) { ai.plan = p; ai.stale = false; }
+      const p = await LLM.planTrip({ ...llmS, signal: request.signal }, trip(), docs);
+      if (ai.request === request) { ai.plan = p; ai.stale = false; }
     } catch (e) {
-      console.error(e);
-      if (my === ai.seq) ai.error = e.message || String(e);
+      if (ai.request === request) ai.error = e.message || String(e);
     } finally {
-      if (my === ai.seq) { ai.running = false; runAnalyze(); }
+      if (ai.request === request) { ai.request = null; runAnalyze(); }
     }
   }
 
@@ -147,13 +164,16 @@
   }
   async function addFiles(files) {
     const list = [...files];
+    const batch = state.docs;
     const skipped = [];
     for (const file of list) {
       const hash = await hashOf(file);
+      if (state.docs !== batch) return;
       const prev = hash && state.docs.find(d => d.hash === hash);
       if (prev && prev.status !== 'error') { skipped.push(file.name === prev.name ? file.name : `${file.name}(=${prev.name})`); continue; }
       if (prev) removeDoc(prev);
       const doc = newDoc(file, hash);
+      invalidatePlan();
       state.docs.push(doc);
       queue.push(doc);
       renderDocCard(doc);
@@ -162,11 +182,15 @@
     note.hidden = !skipped.length;
     note.textContent = skipped.length ? `이미 등록된 파일과 같은 파일 ${skipped.length}개는 건너뛰었습니다: ${skipped.join(', ')}` : '';
     $('#docs-sec').hidden = !state.docs.length;
+    runAnalyze();
     pump();
   }
   function removeDoc(doc) {
-    state.docs = state.docs.filter(d => d !== doc);
-    if (ai.plan) ai.stale = true;
+    const index = state.docs.indexOf(doc);
+    if (index < 0) return;
+    doc.request?.abort();
+    state.docs.splice(index, 1);
+    invalidatePlan();
     const card = docsBox.querySelector(`[data-id="${doc.id}"]`);
     if (card) card.remove();
     if (doc.previewUrl) URL.revokeObjectURL(doc.previewUrl);
@@ -188,6 +212,8 @@
     if (same) { alert(`${file.name}은(는) 이미 등록된 ${same.name}과(와) 같은 파일이라 교체하지 않았습니다.`); return; }
     if (!state.docs.includes(old)) return;
     const doc = newDoc(file, hash);
+    old.request?.abort();
+    invalidatePlan();
     state.docs[state.docs.indexOf(old)] = doc;
     if (old.previewUrl) URL.revokeObjectURL(old.previewUrl);
     const oldCard = docsBox.querySelector(`[data-id="${old.id}"]`);
@@ -216,7 +242,7 @@
         doc.auto = Extract.analyzeText(doc.text, { filename: doc.name, ext: doc.ext, refYear: yearHint() });
         doc.f = fieldsFromAuto(doc.auto);
         doc.lowConfidence = doc.auto.confidence < 2;
-        if (llmOn()) { step('AI 판독 중'); await aiReadDoc(doc); }
+        if (llmOn() && state.docs.includes(doc)) { step('AI 판독 중'); await aiReadDoc(doc); }
         doc.status = 'done';
       } catch (e) {
         console.error(e);
@@ -351,9 +377,10 @@
     const doc = docById(card.dataset.id);
     doc.f[k] = e.target.value;
     doc.userTouched = true;
-    if (ai.plan) ai.stale = true;
+    doc.request?.abort();
+    invalidatePlan();
     if (k === 'type') { doc.lowConfidence = false; renderDocCard(doc); }
-    scheduleAnalyze();
+    runAnalyze();
   });
   docsBox.addEventListener('click', e => {
     const act = e.target.closest('[data-act]');
@@ -399,9 +426,10 @@
     if (!llmOn()) return '';
     const failed = state.docs.filter(d => d.aiError).length;
     const failTxt = failed ? ` · AI 판독 실패 ${failed}건은 규칙 인식값 사용` : '';
-    if (ai.running) return `<p class="ai-line run">AI(${esc(llmS.model)})가 여정과 점검 결과를 정리하는 중입니다… 지금 보이는 것은 규칙으로 정리한 결과입니다.${failTxt}</p>`;
+    if (ai.request) return `<p class="ai-line run">AI(${esc(llmS.model)})가 여정과 점검 결과를 정리하는 중입니다… 지금 보이는 것은 규칙으로 정리한 결과입니다.${failTxt}</p>`;
     if (ai.error) return `<p class="ai-line err">AI 여정 정리 실패: ${esc(ai.error)} — 규칙으로만 정리했습니다. [AI로 다시 정리]로 재시도하세요.${failTxt}</p>`;
-    if (r.ai) return `<p class="ai-line">AI(${esc(r.ai.model)}) 판단을 우선해 여정과 점검 결과를 정리했고, 빈 곳은 규칙으로 보완했습니다.${r.ai.dirRejected ? ' (AI 구분이 날짜 순서와 맞지 않아 구분은 규칙으로 정리)' : ''}${ai.stale ? ' 서류가 바뀌었습니다 — [AI로 다시 정리]를 누르면 반영됩니다.' : ''}${failTxt}</p>`;
+    if (ai.stale) return '<p class="ai-line">입력이 변경되어 규칙으로 다시 계산했습니다. AI 판단을 갱신하려면 [AI로 다시 정리]를 누르세요.</p>';
+    if (r.ai) return `<p class="ai-line">AI(${esc(r.ai.model)}) 판단을 우선해 여정과 점검 결과를 정리했고, 빈 곳은 규칙으로 보완했습니다.${r.ai.dirRejected ? ' (AI 구분이 날짜 순서와 맞지 않아 구분은 규칙으로 정리)' : ''}${failTxt}</p>`;
     return '';
   }
   function renderResult(r) {
@@ -415,6 +443,7 @@
         ${r.car ? `<div><b>${r.car.km ? r.car.km.toLocaleString('ko-KR') + 'km' : '거리 미상'}</b><span>자차 이동거리</span></div>` : ''}
         <div class="${nE ? 'bad' : nW ? 'mid' : 'good'}"><b>${nE ? `보완 ${nE}건` : nW ? `확인 ${nW}건` : '이상 없음'}</b><span>점검 결과</span></div>
       </div>
+      ${r.totals.pendingLodging ? `<p class="hint">숙박비 검토 대기: ${won(r.totals.pendingLodging)} (합계 제외)</p>` : ''}
       ${pending ? `<p class="hint">아직 ${pending}개 파일을 처리 중입니다. 완료되면 결과가 갱신됩니다.</p>` : ''}
       ${aiLineHtml(r)}`;
 
@@ -440,7 +469,7 @@
       <div class="leg lodging">
         <div class="leg-h"><b>숙박${r.lodgings.length > 1 ? ' ' + (i + 1) : ''}</b><span class="mode m-lodging">${L.nights != null ? L.nights + '박' : '숙박'}</span></div>
         <div class="leg-r">${esc(L.name || '숙소명 미상')}</div>
-        <div class="leg-d">${esc(L.checkin || '?')} ~ ${esc(L.checkout || '?')} · ${won(L.amount)}</div>
+        <div class="leg-d">${esc(L.checkin || '?')} ~ ${esc(L.checkout || '?')} · ${won(L.amount)}${L.invalidDates ? ' (검토 대기 · 합계 제외)' : ''}</div>
         <div class="pair">
           <div class="${L.receipt ? 'has' : 'miss'}">영수증 ${L.receipt ? docLink(L.receipt) : '<em>없음</em>'}</div>
           <div class="${L.confirm ? 'has' : 'miss'}">확인서 ${L.confirm ? docLink(L.confirm) : '<em>없음</em>'}</div>
@@ -544,9 +573,12 @@
 
   $('#btn-reset').addEventListener('click', () => {
     if (!confirm('등록한 서류를 모두 지울까요?')) return;
-    state.docs.forEach(d => d.previewUrl && URL.revokeObjectURL(d.previewUrl));
+    state.docs.forEach(d => {
+      d.request?.abort();
+      if (d.previewUrl) URL.revokeObjectURL(d.previewUrl);
+    });
     state.docs = []; queue.length = 0; state.result = null;
-    ai.plan = null; ai.error = ''; ai.stale = false; ai.seq++; ai.running = false;
+    invalidatePlan(); ai.stale = false;
     docsBox.innerHTML = '';
     $('#docs-sec').hidden = true; $('#result').hidden = true; $('#dup-note').hidden = true;
     updateProgress();

@@ -60,3 +60,17 @@
 | [python-hwpx](https://github.com/airmang/python-hwpx) 기본 서식 | — | Apache-2.0 | `lib/hwpx-template` |
 
 Apache License 2.0 전문은 `lib/hwpx-template/LICENSE` 에 있습니다.
+
+## 회귀 테스트
+
+Node.js 22 이상에서 `node --test tests/lodging.test.js`로 숙박비 계산을 검사합니다.
+브라우저 테스트는 개발 환경에 Playwright와 Chromium을 설치한 뒤 실행합니다.
+
+```sh
+npm install --no-save --package-lock=false playwright
+npx playwright install chromium
+node --test tests/*.test.js
+```
+
+이미 설치한 Chromium을 사용하려면 환경 변수 `CHROMIUM_PATH`에 실행 파일 경로를 지정합니다.
+테스트는 가상 파일과 모의 AI 응답을 사용하며 실제 AI 서버에 접속하지 않습니다.
